@@ -9,6 +9,11 @@ from utils.global_database import GlobalDatabase
 
 st.set_page_config(page_title="Data Upload", page_icon="📁", layout="wide")
 
+if "main_data" not in st.session_state:
+    st.session_state.main_data = None
+if "processed_data" not in st.session_state:
+    st.session_state.processed_data = None
+
 st.title("📁 Data Upload and Validation")
 
 # Initialize processors
@@ -219,7 +224,8 @@ elif upload_mode == "Multi-File Combination + Database Comparison":
         col1, col2 = st.columns([1, 1])
         
         with col1:
-            st.write("**Available Reference Databases:**")
+            st.write("**Bundled teaching examples:**")
+            st.caption("Synthetic examples for interface exploration; consult Composition Library for cited reference compositions.")
             
             # List available databases
             databases = global_database.list_databases()
@@ -236,75 +242,12 @@ elif upload_mode == "Multi-File Combination + Database Comparison":
                         preview_df = global_database.get_database(db_name).head()
                         st.dataframe(preview_df, use_container_width=True)
             
-            # Add online database connectivity
-            st.subheader("🌐 Connect to Online Databases")
-            
-            # Test connectivity
-            if st.button("🔗 Test Online Database Connectivity", key="test_connectivity"):
-                with st.spinner("Testing connectivity..."):
-                    connectivity_results = global_database.test_online_connectivity()
-                    
-                    st.subheader("📡 Database Status")
-                    for db_name, result in connectivity_results.items():
-                        if result['status'] == 'simulated':
-                            st.info(f"🔧 {db_name}: {result['message']}")
-                            st.caption(result['note'])
-                        elif result['status'] == 'available':
-                            st.success(f"✅ {db_name}: Available")
-                        else:
-                            st.error(f"❌ {db_name}: Unavailable")
-            
-            # Online database search
-            with st.expander("🔍 Search Online Databases"):
-                col_a, col_b = st.columns(2)
-                
-                with col_a:
-                    online_rock_type = st.selectbox(
-                        "Rock Type:",
-                        ["MORB", "OIB", "Arc Basalt", "Continental Crust", "Komatiite", "Tholeiite"],
-                        key="online_rock_type"
-                    )
-                    
-                    online_setting = st.selectbox(
-                        "Tectonic Setting:",
-                        ["VOLCANIC ARC", "MID-OCEAN RIDGE", "OCEAN ISLAND", "CONTINENTAL RIFT", "BACK-ARC"],
-                        key="online_setting"
-                    )
-                
-                with col_b:
-                    online_limit = st.number_input(
-                        "Max samples:",
-                        min_value=10,
-                        max_value=1000,
-                        value=100,
-                        key="online_limit"
-                    )
-                    
-                    databases_to_search = st.multiselect(
-                        "Databases to search:",
-                        ["GEOROC", "PetDB", "EarthChem"],
-                        default=["GEOROC"],
-                        key="online_databases"
-                    )
-                
-                if st.button("🔍 Search Online Databases", key="search_online"):
-                    if databases_to_search:
-                        with st.spinner("Searching online databases..."):
-                            results = global_database.search_online_databases(
-                                rock_type=online_rock_type,
-                                setting=online_setting,
-                                limit=online_limit
-                            )
-                            
-                            # Display results
-                            for db_name, result in results.items():
-                                if db_name in databases_to_search:
-                                    if 'success' in result:
-                                        st.success(f"✅ {db_name}: {result['success']}")
-                                    elif 'error' in result:
-                                        st.error(f"❌ {db_name}: {result['error']}")
-                    else:
-                        st.error("Please select at least one database to search")
+            st.subheader("🌐 Online geochemistry databases")
+            st.info(
+                "Live search connectors for PetDB, EarthChem, GEOROC, and GeoReM are not "
+                "implemented yet. The reference tables above are teaching examples, not "
+                "downloaded records. Use Composition Library to import a cited CSV dataset."
+            )
             
             # Custom database upload
             st.subheader("📁 Upload Custom Reference Database")

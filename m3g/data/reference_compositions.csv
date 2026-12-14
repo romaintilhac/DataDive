@@ -1,0 +1,6 @@
+type,name,reference,lithology,source,SiO2,MgO,FeO,La,Yb,87Sr/86Sr,143Nd/144Nd
+bulk,PM,McDonough1995,mantle,Literature,45.0,38.1,8.0,0.65,0.45,0.7020,0.5130
+bulk,DMM,Workman2005,mantle,Literature,49.5,38.2,8.1,0.19,0.46,0.7025,0.5131
+bulk,MORB,Gale2013,basalt,Compilation,50.5,7.5,10.0,2.50,3.00,0.7030,0.5132
+mineral,Ol_PM_example,Example2026,olivine,Teaching example,40.5,49.0,9.5,0.01,0.02,,
+fluid,Fluid_example,Example2026,fluid,Teaching example,,,,1.2,0.08,0.7040,0.5129

@@ -33,6 +33,8 @@ This application provides comprehensive tools for geochemical data analysis incl
 - **Data Processing**: Clean, transform, and calculate derived parameters
 - **Interactive Visualizations**: Create publication-ready plots and charts
 - **Statistical Analysis**: Perform statistical tests and generate summary tables
+- **Composition Library**: Import, validate, cite, and reuse M3G-style reference compositions
+- **Pyrolite Tools**: Apply geochemical normalization and analysis helpers
 """)
 
 # Sidebar navigation

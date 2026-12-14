@@ -7,6 +7,11 @@ from utils.pyrolite_integration import PyroliteAnalyzer
 
 st.set_page_config(page_title="Data Processing", page_icon="⚙️", layout="wide")
 
+if "main_data" not in st.session_state:
+    st.session_state.main_data = None
+if "processed_data" not in st.session_state:
+    st.session_state.processed_data = None
+
 st.title("⚙️ Data Processing and Calculations")
 
 # Check if data is loaded

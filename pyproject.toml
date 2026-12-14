@@ -1,7 +1,7 @@
 [project]
-name = "repl-nix-workspace"
-version = "0.1.0"
-description = "Add your description here"
+name = "datadive-geochemistry"
+version = "0.2.0"
+description = "Interactive geochemical data analysis with an integrated composition library"
 requires-python = ">=3.11"
 dependencies = [
     "beautifulsoup4>=4.13.4",
@@ -22,5 +22,11 @@ dependencies = [
     "urllib3>=2.5.0",
     "xmltodict>=0.14.2", # ✅ Add this line for .xls compatibility
     "xlrd>=2.0.1",
-    "pyarrow>=20.0.0",
+    "pyarrow==20.0.0",
 ]
+
+[tool.setuptools.packages.find]
+include = ["utils*", "m3g*"]
+
+[tool.setuptools.package-data]
+m3g = ["data/*.csv"]

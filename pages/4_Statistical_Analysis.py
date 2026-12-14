@@ -15,6 +15,11 @@ from sklearn.metrics import silhouette_score
 
 st.set_page_config(page_title="Statistical Analysis", page_icon="📈", layout="wide")
 
+if "main_data" not in st.session_state:
+    st.session_state.main_data = None
+if "processed_data" not in st.session_state:
+    st.session_state.processed_data = None
+
 st.title("📈 Statistical Analysis")
 
 # Check if data is loaded

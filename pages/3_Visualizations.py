@@ -8,6 +8,11 @@ from utils.pyrolite_integration import PyroliteAnalyzer
 
 st.set_page_config(page_title="Visualizations", page_icon="📊", layout="wide")
 
+if "main_data" not in st.session_state:
+    st.session_state.main_data = None
+if "processed_data" not in st.session_state:
+    st.session_state.processed_data = None
+
 st.title("📊 Interactive Visualizations")
 
 # Check if data is loaded
@@ -79,6 +84,20 @@ with tab1:
         # Color and size options
         color_by = st.selectbox("Color by", ['None'] + categorical_cols + numeric_cols)
         size_by = st.selectbox("Size by", ['None'] + numeric_cols)
+
+        palette_name = st.selectbox("Color palette", ["Plotly", "Set1", "Set2", "Dark2", "Bold"])
+        palette = getattr(px.colors.qualitative, palette_name)
+        color_map = {}
+        if color_by != 'None' and color_by in categorical_cols:
+            groups = list(df[color_by].dropna().unique())[:12]
+            with st.expander("Set colors by group"):
+                for i, group in enumerate(groups):
+                    color_map[str(group)] = st.color_picker(
+                        str(group), value=palette[i % len(palette)], key=f"scatter_color_{color_by}_{i}"
+                    )
+
+        x_label = st.text_input("X-axis label", value=x_axis, key="scatter_x_label")
+        y_label = st.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
         
         # Log scales
         log_x = st.checkbox("Log X-axis")
@@ -92,7 +111,9 @@ with tab1:
             fig = plotter.create_scatter_plot(
                 df, x_axis, y_axis, 
                 color_col=color_col, size_col=size_col,
-                log_x=log_x, log_y=log_y
+                log_x=log_x, log_y=log_y,
+                color_map=color_map, x_label=x_label, y_label=y_label,
+                color_sequence=palette
             )
             
             st.session_state.current_plot = fig
@@ -326,6 +347,55 @@ with tab4:
             st.plotly_chart(st.session_state.afm_plot, use_container_width=True)
         else:
             st.info("Configure AFM diagram settings and click 'Create AFM Diagram'")
+
+    st.subheader("🔺 Custom ternary diagram")
+    st.caption("Choose three components; values are normalized to 100 for each sample.")
+    if len(numeric_cols) >= 3:
+        preferred = ["Na2O", "K2O", "CaO"]
+        ternary_defaults = [c for c in preferred if c in numeric_cols]
+        ternary_defaults.extend(c for c in numeric_cols if c not in ternary_defaults)
+        a_col, b_col, c_col = st.columns(3)
+        with a_col:
+            a_variable = st.selectbox("A component", numeric_cols, index=numeric_cols.index(ternary_defaults[0]), key="ternary_a")
+        with b_col:
+            b_options = [c for c in numeric_cols if c != a_variable]
+            b_default = ternary_defaults[1] if ternary_defaults[1] in b_options else b_options[0]
+            b_variable = st.selectbox("B component", b_options, index=b_options.index(b_default), key="ternary_b")
+        with c_col:
+            c_options = [c for c in numeric_cols if c not in {a_variable, b_variable}]
+            c_default = ternary_defaults[2] if ternary_defaults[2] in c_options else c_options[0]
+            c_variable = st.selectbox("C component", c_options, index=c_options.index(c_default), key="ternary_c")
+        ternary_color = st.selectbox("Ternary color by", ["None"] + categorical_cols, key="ternary_color")
+        ternary_labels = st.columns(3)
+        with ternary_labels[0]:
+            a_label = st.text_input("A axis label", value=a_variable, key="ternary_a_label")
+        with ternary_labels[1]:
+            b_label = st.text_input("B axis label", value=b_variable, key="ternary_b_label")
+        with ternary_labels[2]:
+            c_label = st.text_input("C axis label", value=c_variable, key="ternary_c_label")
+
+        ternary_data = df[[a_variable, b_variable, c_variable]].apply(pd.to_numeric, errors="coerce")
+        valid = ternary_data.notna().all(axis=1) & ternary_data.ge(0).all(axis=1) & ternary_data.sum(axis=1).gt(0)
+        if valid.any():
+            ternary_data = ternary_data.loc[valid].div(ternary_data.loc[valid].sum(axis=1), axis=0) * 100
+            if ternary_color != "None":
+                ternary_data[ternary_color] = df.loc[valid, ternary_color].astype(str)
+            fig = px.scatter_ternary(
+                ternary_data,
+                a=a_variable, b=b_variable, c=c_variable,
+                color=ternary_color if ternary_color != "None" else None,
+                hover_name=df.loc[valid, "Sample"] if "Sample" in df.columns else None,
+                color_discrete_sequence=px.colors.qualitative.Set1,
+            )
+            fig.update_layout(
+                ternary={"aaxis": {"title": a_label}, "baxis": {"title": b_label}, "caxis": {"title": c_label}},
+                title=f"{a_label} – {b_label} – {c_label}", template="plotly_white", height=650,
+            )
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.info("These columns do not yet contain three non-negative values for any row.")
+    else:
+        st.info("A ternary diagram needs at least three numeric columns.")
 
 with tab5:
     st.subheader("🔬 Pyrolite Enhanced Analysis")

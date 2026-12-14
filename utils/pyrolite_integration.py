@@ -9,19 +9,18 @@ import plotly.graph_objects as go
 import plotly.express as px
 from typing import List, Dict, Optional, Union
 
+# Some supported pyrolite releases still reference NumPy's removed ``np.bool``
+# alias in runtime type annotations. Restore that alias for this import path.
+if "bool" not in np.__dict__:
+    np.bool = bool
+
 try:
-    import pyrolite.geochem as geochem
-    import pyrolite.plot as pyroplot
-    import pyrolite.comp as comp
-    from pyrolite.geochem import REE, get_reference_composition
-    from pyrolite.plot.spider import REE_v_N
-    from pyrolite.plot.binary import TAS, QAP
-    from pyrolite.plot.ternary import Ternary
-    from pyrolite.mineral import olivine, orthopyroxene, clinopyroxene, plagioclase
+    from pyrolite.geochem.ind import REE
+    from pyrolite.geochem.norm import get_reference_composition
     PYROLITE_AVAILABLE = True
-except ImportError:
+except Exception as exc:
     PYROLITE_AVAILABLE = False
-    print("Pyrolite not available - some advanced features will be disabled")
+    print(f"Pyrolite could not be loaded - some advanced features will be disabled: {exc}")
 
 class PyroliteAnalyzer:
     """Advanced geochemical analysis using pyrolite"""
@@ -54,6 +53,8 @@ class PyroliteAnalyzer:
         
         # Get reference composition
         ref_comp = get_reference_composition(reference)
+        ref_table = ref_comp.comp
+        ref_values = ref_table.iloc[0] if isinstance(ref_table, pd.DataFrame) else pd.Series(ref_table)
         
         # Default to REE elements if not specified
         if elements is None:
@@ -61,9 +62,9 @@ class PyroliteAnalyzer:
         
         # Normalize available elements
         for element in elements:
-            if element in df.columns and element in ref_comp.index:
+            if element in df.columns and element in ref_values.index:
                 norm_col = f"{element}_{reference.split('_')[-1]}"
-                df_norm[norm_col] = df[element] / ref_comp[element]
+                df_norm[norm_col] = df[element] / ref_values[element]
         
         return df_norm
     

@@ -25,7 +25,11 @@ class GeochemicalPlotter:
                            size_col: str = None,
                            title: str = None,
                            log_x: bool = False,
-                           log_y: bool = False) -> go.Figure:
+                           log_y: bool = False,
+                           color_map: Dict = None,
+                           x_label: str = None,
+                           y_label: str = None,
+                           color_sequence: List[str] = None) -> go.Figure:
         """Create scatter plot with customizable options"""
         
         fig = px.scatter(
@@ -38,13 +42,14 @@ class GeochemicalPlotter:
             title=title or f"{y_col} vs {x_col}",
             log_x=log_x,
             log_y=log_y,
-            color_discrete_sequence=self.color_schemes.get(color_col, px.colors.qualitative.Plotly)
+            color_discrete_map=color_map or {},
+            color_discrete_sequence=color_sequence or self.color_schemes.get(color_col, px.colors.qualitative.Plotly)
         )
         
         # Customize layout
         fig.update_layout(
-            xaxis_title=x_col,
-            yaxis_title=y_col,
+            xaxis_title=x_label or x_col,
+            yaxis_title=y_label or y_col,
             hovermode='closest',
             template='plotly_white',
             width=700,
