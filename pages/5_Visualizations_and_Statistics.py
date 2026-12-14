@@ -3,32 +3,184 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
+import hashlib
+import re
 from utils.visualizations import GeochemicalPlotter
 from utils.pyrolite_integration import PyroliteAnalyzer
+from utils.plot_styles import add_separate_encoding_legends
+from utils.dataset_registry import ensure_dataset_registry
 
-st.set_page_config(page_title="Visualizations", page_icon="📊", layout="wide")
+st.set_page_config(page_title="4. Visualizations and statistics", page_icon="📊", layout="wide")
 
 if "main_data" not in st.session_state:
     st.session_state.main_data = None
 if "processed_data" not in st.session_state:
     st.session_state.processed_data = None
 
-st.title("📊 Interactive Visualizations")
+st.title("4. Visualizations and statistics")
 
 # Check if data is loaded
 if st.session_state.main_data is None:
     st.warning("⚠️ No data loaded. Please upload data first.")
-    if st.button("Go to Data Upload"):
-        st.switch_page("pages/1_Data_Upload.py")
+    if st.button("Open Step 1: Data upload and online databases"):
+        st.switch_page("pages/1_Data_Upload_and_Database_Handling.py")
     st.stop()
 
 # Use processed data if available, otherwise use main data
-if 'processed_data' in st.session_state and st.session_state.processed_data is not None:
+if st.session_state.get("analysis_data") is not None:
+    df = st.session_state.analysis_data.copy()
+    st.info(f"Using the filtered dataset from Step 3 ({len(df)} records).")
+elif 'processed_data' in st.session_state and st.session_state.processed_data is not None:
     df = st.session_state.processed_data.copy()
     st.info("📈 Using processed data with calculated parameters")
 else:
     df = st.session_state.main_data.copy()
     st.info("📊 Using raw data - consider processing data first for additional plot options")
+
+# Add every dataset explicitly flagged for comparison to this workspace. The
+# main analysis dataset may be filtered/processed; comparison datasets remain
+# as imported so users can overlay original reference values.
+dataset_library = ensure_dataset_registry()
+main_dataset_name = st.session_state.get("main_dataset_name", "Main analysis")
+df = df.copy()
+if "Dataset_Name" not in df.columns:
+    df["Dataset_Name"] = main_dataset_name
+comparison_frames = []
+query_dataset_names = set(st.session_state.get("query_dataset_names", []))
+for comparison_name in st.session_state.get("comparison_dataset_names", []):
+    if comparison_name in query_dataset_names:
+        continue
+    comparison_entry = dataset_library.get(comparison_name)
+    if comparison_entry and isinstance(comparison_entry.get("data"), pd.DataFrame):
+        comparison_df = comparison_entry["data"].copy()
+        comparison_df["Dataset_Name"] = comparison_name
+        comparison_frames.append(comparison_df)
+if comparison_frames:
+    df = pd.concat([df, *comparison_frames], ignore_index=True, sort=False)
+    st.info(f"Including {len(comparison_frames)} comparison dataset(s). Use **Dataset_Name** as Color by or Style by to distinguish them.")
+
+# One workspace for plots, subgroup selection, and statistical analysis.
+view = st.radio(
+    "Workspace", ["Visualizations", "Statistical Analysis"],
+    horizontal=True, key="explore_workspace_view",
+)
+group_columns = [
+    c for c in df.columns
+    if not pd.api.types.is_numeric_dtype(df[c]) and df[c].nunique(dropna=True) <= 100
+]
+encoding_options = ["None"] + group_columns
+for encoding_key in ("explore_color_by", "explore_style_by"):
+    if st.session_state.get(encoding_key) not in encoding_options:
+        st.session_state.pop(encoding_key, None)
+color_saved = st.session_state.get("explore_color_by", st.session_state.get("analysis_group_column", "None"))
+style_saved = st.session_state.get("explore_style_by", "None")
+if color_saved not in encoding_options:
+    color_saved = "None"
+if style_saved not in encoding_options:
+    style_saved = "None"
+style_col_col, style_col_col2 = st.columns(2)
+with style_col_col:
+    color_by = st.selectbox(
+        "Color by", encoding_options, index=encoding_options.index(color_saved),
+        key="explore_color_by",
+    )
+with style_col_col2:
+    style_by = st.selectbox(
+        "Style by (marker shape)", encoding_options, index=encoding_options.index(style_saved),
+        key="explore_style_by",
+    )
+color_col = None if color_by == "None" else color_by
+style_col = None if style_by == "None" else style_by
+st.session_state.analysis_group_column = color_by
+
+st.caption("Category assignments are detected from the filtered dataset. Change colors and marker shapes here, then create or refresh a plot to apply them.")
+marker_symbols = [
+    "circle", "square", "diamond", "cross", "x", "triangle-up", "triangle-down",
+    "star", "hexagon", "pentagon", "hourglass", "bowtie", "triangle-left", "triangle-right",
+]
+color_map = {}
+symbol_map = {}
+def _palette_color_to_hex(color):
+    """Normalize Plotly's rgb(...) palette strings for Streamlit color_picker."""
+    if color.startswith("#"):
+        return color
+    match = re.fullmatch(r"rgba?\(([^)]+)\)", color.strip())
+    if not match:
+        raise ValueError(f"Unsupported palette color: {color}")
+    channels = match.group(1).split(",")[:3]
+    rgb = []
+    for channel in channels:
+        channel = channel.strip()
+        value = float(channel.rstrip("%"))
+        if channel.endswith("%"):
+            value = value * 2.55
+        rgb.append(max(0, min(255, int(round(value)))))
+    return "#" + "".join(f"{channel:02X}" for channel in rgb)
+
+
+palette_names = ["Plotly", "Set1", "Set2", "Dark2", "Bold"]
+
+def _reset_colors_from_palette():
+    field = st.session_state.get("explore_color_by")
+    if not field or field == "None" or field not in df.columns:
+        return
+    selected_palette = getattr(
+        px.colors.qualitative, st.session_state.get("explore_color_palette", "Plotly")
+    )
+    for i, value in enumerate(df[field].dropna().unique().tolist()):
+        category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
+        st.session_state[f"appearance_color_{field}_{category_key}"] = _palette_color_to_hex(
+            selected_palette[i % len(selected_palette)]
+        )
+
+color_map = {}
+symbol_map = {}
+with st.expander("Category assignments · preview and customize", expanded=True):
+    color_panel, style_panel = st.columns(2)
+    with color_panel:
+        with st.container(border=True):
+            st.markdown(f"**Color assignments · {color_col or 'select a field'}**")
+            palette_name = st.selectbox(
+                "Default palette", palette_names, key="explore_color_palette",
+                on_change=_reset_colors_from_palette,
+            )
+            palette = getattr(px.colors.qualitative, palette_name)
+            if color_col is not None:
+                color_values = df[color_col].dropna().unique().tolist()
+                for i, value in enumerate(color_values):
+                    category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
+                    default_color = _palette_color_to_hex(palette[i % len(palette)])
+                    assigned_color = st.color_picker(
+                        str(value), value=default_color,
+                        key=f"appearance_color_{color_col}_{category_key}",
+                    )
+                    color_map[str(value)] = assigned_color
+            else:
+                st.caption("Choose a field in Color by to edit its category colors.")
+
+    with style_panel:
+        with st.container(border=True):
+            st.markdown(f"**Marker shapes · {style_col or 'select a field'}**")
+            if style_col is not None:
+                style_values = df[style_col].dropna().unique().tolist()
+                for i, value in enumerate(style_values):
+                    category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
+                    assigned_symbol = st.selectbox(
+                        str(value), marker_symbols, index=i % len(marker_symbols),
+                        key=f"appearance_symbol_{style_col}_{category_key}",
+                    )
+                    symbol_map[str(value)] = assigned_symbol
+            else:
+                st.caption("Choose a field in Style by to edit its marker shapes.")
+
+if view == "Statistical Analysis":
+    from utils.statistical_analysis_ui import render_statistical_analysis
+
+    render_statistical_analysis(
+        color_col=color_col, style_col=style_col,
+        color_map=color_map, symbol_map=symbol_map,
+    )
+    st.stop()
 
 # Initialize plotter and pyrolite analyzer
 if 'plotter' not in st.session_state:
@@ -75,29 +227,17 @@ with tab1:
         
         # Get numeric columns
         numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
-        categorical_cols = df.select_dtypes(include=['object']).columns.tolist()
-        
-        # X and Y axis selection
-        x_axis = st.selectbox("X-axis", numeric_cols, index=0 if numeric_cols else 0)
-        y_axis = st.selectbox("Y-axis", numeric_cols, index=1 if len(numeric_cols) > 1 else 0)
-        
-        # Color and size options
-        color_by = st.selectbox("Color by", ['None'] + categorical_cols + numeric_cols)
+        categorical_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
+
+        # Keep each axis label beside its corresponding axis selector.
+        x_axis_col, x_label_col = st.columns([1.2, 1])
+        x_axis = x_axis_col.selectbox("X-axis", numeric_cols, index=0 if numeric_cols else 0)
+        x_label = x_label_col.text_input("X-axis label", value=x_axis, key="scatter_x_label")
+        y_axis_col, y_label_col = st.columns([1.2, 1])
+        y_axis = y_axis_col.selectbox("Y-axis", numeric_cols, index=1 if len(numeric_cols) > 1 else 0)
+        y_label = y_label_col.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
+
         size_by = st.selectbox("Size by", ['None'] + numeric_cols)
-
-        palette_name = st.selectbox("Color palette", ["Plotly", "Set1", "Set2", "Dark2", "Bold"])
-        palette = getattr(px.colors.qualitative, palette_name)
-        color_map = {}
-        if color_by != 'None' and color_by in categorical_cols:
-            groups = list(df[color_by].dropna().unique())[:12]
-            with st.expander("Set colors by group"):
-                for i, group in enumerate(groups):
-                    color_map[str(group)] = st.color_picker(
-                        str(group), value=palette[i % len(palette)], key=f"scatter_color_{color_by}_{i}"
-                    )
-
-        x_label = st.text_input("X-axis label", value=x_axis, key="scatter_x_label")
-        y_label = st.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
         
         # Log scales
         log_x = st.checkbox("Log X-axis")
@@ -105,15 +245,14 @@ with tab1:
         
         # Create plot button
         if st.button("Create Scatter Plot", type="primary"):
-            color_col = None if color_by == 'None' else color_by
             size_col = None if size_by == 'None' else size_by
             
             fig = plotter.create_scatter_plot(
                 df, x_axis, y_axis, 
                 color_col=color_col, size_col=size_col,
                 log_x=log_x, log_y=log_y,
-                color_map=color_map, x_label=x_label, y_label=y_label,
-                color_sequence=palette
+                color_map=color_map, style_col=style_col, symbol_map=symbol_map,
+                x_label=x_label, y_label=y_label, color_sequence=palette
             )
             
             st.session_state.current_plot = fig
@@ -178,12 +317,9 @@ with tab2:
         else:
             element = st.selectbox("Element", available_trace)
         
-        color_by = st.selectbox("Color by", ['None'] + categorical_cols, key="harker_color")
-        
         if st.button("Create Harker Diagram", type="primary"):
             if 'SiO2' in df.columns and element in df.columns:
-                color_col = None if color_by == 'None' else color_by
-                fig = plotter.create_harker_diagram(df, element, color_col)
+                fig = plotter.create_harker_diagram(df, element, color_col, style_col, color_map, symbol_map)
                 st.session_state.harker_plot = fig
             else:
                 st.error("SiO2 or selected element not found in data")
@@ -204,11 +340,9 @@ with tab2:
         
         # Normalization
         normalize_to = st.selectbox("Normalize to", ["chondrite", "primitive_mantle"])
-        color_by = st.selectbox("Color by", ['None'] + categorical_cols, key="ree_color")
         
         if st.button("Create REE Spider Plot", type="primary"):
-            color_col = None if color_by == 'None' else color_by
-            fig = plotter.create_ree_spider_plot(df, normalize_to, color_col)
+            fig = plotter.create_ree_spider_plot(df, normalize_to, color_col, style_col, color_map, symbol_map)
             st.session_state.ree_plot = fig
     
     with col2:
@@ -235,12 +369,9 @@ with tab2:
             default=available_trace[:10] if len(available_trace) > 10 else available_trace
         )
         
-        color_by = st.selectbox("Color by", ['None'] + categorical_cols, key="multi_color")
-        
         if st.button("Create Multi-element Plot", type="primary"):
             if selected_elements:
-                color_col = None if color_by == 'None' else color_by
-                fig = plotter.create_multi_element_plot(df, selected_elements, color_col)
+                fig = plotter.create_multi_element_plot(df, selected_elements, color_col, style_col, color_map, symbol_map)
                 st.session_state.multi_plot = fig
             else:
                 st.error("Please select at least one element")
@@ -263,11 +394,11 @@ with tab3:
         st.write("**Box Plot Settings:**")
         
         y_variable = st.selectbox("Y variable", numeric_cols, key="box_y")
-        x_variable = st.selectbox("Group by", ['None'] + categorical_cols, key="box_x")
+        x_variable = st.selectbox("Group by", ['None'] + categorical_cols, index=(['None'] + categorical_cols).index(st.session_state.get("analysis_group_column")) if st.session_state.get("analysis_group_column") in categorical_cols else 0, key="box_x")
         
         if st.button("Create Box Plot", type="primary"):
             x_col = None if x_variable == 'None' else x_variable
-            fig = plotter.create_box_plot(df, y_variable, x_col)
+            fig = plotter.create_box_plot(df, y_variable, x_col, color_map=color_map if x_col == color_col else None)
             st.session_state.box_plot = fig
     
     with col2:
@@ -285,12 +416,10 @@ with tab3:
         st.write("**Histogram Settings:**")
         
         hist_variable = st.selectbox("Variable", numeric_cols, key="hist_var")
-        hist_color = st.selectbox("Color by", ['None'] + categorical_cols, key="hist_color")
         bins = st.slider("Number of bins", 5, 100, 30)
         
         if st.button("Create Histogram", type="primary"):
-            color_col = None if hist_color == 'None' else hist_color
-            fig = plotter.create_histogram(df, hist_variable, color_col, bins)
+            fig = plotter.create_histogram(df, hist_variable, color_col, bins, color_map)
             st.session_state.hist_plot = fig
     
     with col2:
@@ -314,7 +443,7 @@ with tab4:
             st.success("✅ Required columns available: SiO2, Na2O, K2O")
             
             if st.button("Create TAS Diagram", type="primary"):
-                fig = plotter.create_classification_plot(df, 'TAS')
+                fig = plotter.create_classification_plot(df, 'TAS', color_col, style_col, color_map, symbol_map)
                 st.session_state.tas_plot = fig
         else:
             st.error("❌ Required columns missing: SiO2, Na2O, K2O")
@@ -337,7 +466,7 @@ with tab4:
             st.success("✅ Required columns available: Na2O, K2O, FeO, MgO")
             
             if st.button("Create AFM Diagram", type="primary"):
-                fig = plotter.create_classification_plot(df, 'AFM')
+                fig = plotter.create_classification_plot(df, 'AFM', color_col, style_col, color_map, symbol_map)
                 st.session_state.afm_plot = fig
         else:
             st.error("❌ Required columns missing: Na2O, K2O, FeO, MgO")
@@ -365,7 +494,7 @@ with tab4:
             c_options = [c for c in numeric_cols if c not in {a_variable, b_variable}]
             c_default = ternary_defaults[2] if ternary_defaults[2] in c_options else c_options[0]
             c_variable = st.selectbox("C component", c_options, index=c_options.index(c_default), key="ternary_c")
-        ternary_color = st.selectbox("Ternary color by", ["None"] + categorical_cols, key="ternary_color")
+        ternary_color = color_col
         ternary_labels = st.columns(3)
         with ternary_labels[0]:
             a_label = st.text_input("A axis label", value=a_variable, key="ternary_a_label")
@@ -378,18 +507,26 @@ with tab4:
         valid = ternary_data.notna().all(axis=1) & ternary_data.ge(0).all(axis=1) & ternary_data.sum(axis=1).gt(0)
         if valid.any():
             ternary_data = ternary_data.loc[valid].div(ternary_data.loc[valid].sum(axis=1), axis=0) * 100
-            if ternary_color != "None":
+            if ternary_color is not None:
                 ternary_data[ternary_color] = df.loc[valid, ternary_color].astype(str)
+            if style_col is not None:
+                ternary_data[style_col] = df.loc[valid, style_col].astype(str)
             fig = px.scatter_ternary(
                 ternary_data,
                 a=a_variable, b=b_variable, c=c_variable,
-                color=ternary_color if ternary_color != "None" else None,
+                color=ternary_color,
+                symbol=style_col,
                 hover_name=df.loc[valid, "Sample"] if "Sample" in df.columns else None,
-                color_discrete_sequence=px.colors.qualitative.Set1,
+                color_discrete_map=color_map, symbol_map=symbol_map,
+                color_discrete_sequence=palette,
             )
             fig.update_layout(
                 ternary={"aaxis": {"title": a_label}, "baxis": {"title": b_label}, "caxis": {"title": c_label}},
                 title=f"{a_label} – {b_label} – {c_label}", template="plotly_white", height=650,
+            )
+            add_separate_encoding_legends(
+                fig, ternary_data, color_col=color_col, style_col=style_col,
+                color_map=color_map, symbol_map=symbol_map, ternary=True,
             )
             st.plotly_chart(fig, use_container_width=True)
         else:
@@ -422,12 +559,13 @@ with tab5:
                                  key="pyro_sample")
         
         # Color coding
-        color_by = st.selectbox("Color by", ['None'] + categorical_cols, key="pyro_color")
         
         if st.button("Create Enhanced REE Plot", type="primary"):
             try:
-                color_col = None if color_by == 'None' else color_by
-                fig = pyrolite_analyzer.create_ree_spider_plot(df, reference, sample_col, color_col)
+                fig = pyrolite_analyzer.create_ree_spider_plot(
+                    df, reference, sample_col, color_col, style_col=style_col,
+                    color_map=color_map, symbol_map=symbol_map,
+                )
                 st.session_state.pyro_ree_plot = fig
             except Exception as e:
                 st.error(f"Error creating enhanced REE plot: {str(e)}")
@@ -449,12 +587,12 @@ with tab5:
         if all(col in df.columns for col in ['SiO2', 'Na2O', 'K2O']):
             st.success("✅ Required columns available: SiO2, Na2O, K2O")
             
-            color_by = st.selectbox("Color by", ['None'] + categorical_cols, key="pyro_tas_color")
-            
             if st.button("Create Enhanced TAS Diagram", type="primary"):
                 try:
-                    color_col = None if color_by == 'None' else color_by
-                    fig = pyrolite_analyzer.create_tas_diagram(df, color_col)
+                    fig = pyrolite_analyzer.create_tas_diagram(
+                        df, color_col, style_col=style_col,
+                        color_map=color_map, symbol_map=symbol_map,
+                    )
                     st.session_state.pyro_tas_plot = fig
                 except Exception as e:
                     st.error(f"Error creating enhanced TAS diagram: {str(e)}")
@@ -573,11 +711,9 @@ with tab6:
         if len(epsilon_cols) >= 2:
             epsilon_x = st.selectbox("X-axis epsilon", epsilon_cols, key="eps_x")
             epsilon_y = st.selectbox("Y-axis epsilon", epsilon_cols, index=1, key="eps_y")
-            color_by = st.selectbox("Color by", ['None'] + categorical_cols, key="eps_color")
             
             if st.button("Create Epsilon Plot", type="primary"):
-                color_col = None if color_by == 'None' else color_by
-                fig = plotter.create_epsilon_plot(df, epsilon_x, epsilon_y, color_col)
+                fig = plotter.create_epsilon_plot(df, epsilon_x, epsilon_y, color_col, style_col, color_map, symbol_map)
                 st.session_state.epsilon_plot = fig
         else:
             st.warning("⚠️ Epsilon values not found. Process data first to calculate epsilon values.")
@@ -601,7 +737,6 @@ with tab6:
         denominator = st.selectbox("Denominator", numeric_cols, key="ratio_den")
         
         y_axis_custom = st.selectbox("Y-axis", numeric_cols, key="custom_y")
-        color_by = st.selectbox("Color by", ['None'] + categorical_cols, key="custom_color")
         
         if st.button("Create Custom Ratio Plot", type="primary"):
             if numerator != denominator:
@@ -610,9 +745,10 @@ with tab6:
                 ratio_name = f"{numerator}/{denominator}"
                 df_custom[ratio_name] = df_custom[numerator] / df_custom[denominator]
                 
-                color_col = None if color_by == 'None' else color_by
                 fig = plotter.create_scatter_plot(
-                    df_custom, ratio_name, y_axis_custom, color_col=color_col
+                    df_custom, ratio_name, y_axis_custom, color_col=color_col,
+                    color_map=color_map, style_col=style_col, symbol_map=symbol_map,
+                    color_sequence=palette,
                 )
                 st.session_state.custom_plot = fig
             else:

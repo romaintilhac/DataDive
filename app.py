@@ -26,15 +26,14 @@ if 'processed_data' not in st.session_state:
     st.session_state.processed_data = None
 
 # Main page
-st.title("🧪 Geochemical Data Analysis and Visualization Platform")
+st.title("🧪 DataDive")
 st.markdown("""
-This application provides comprehensive tools for geochemical data analysis including:
-- **Data Upload & Validation**: Load CSV/Excel files with automatic validation
-- **Data Processing**: Clean, transform, and calculate derived parameters
-- **Interactive Visualizations**: Create publication-ready plots and charts
-- **Statistical Analysis**: Perform statistical tests and generate summary tables
-- **Composition Library**: Import, validate, cite, and reuse M3G-style reference compositions
-- **Pyrolite Tools**: Apply geochemical normalization and analysis helpers
+Explore geochemical data through five coordinated workspaces:
+- **1. Data upload and online databases**: import local files and data from online sources
+- **2. M3G database handling**: inspect and maintain M3G reference libraries
+- **3. Dataset query**: filter one dataset or search the whole library together
+- **4. Data processing and validation**: inspect, clean, transform, and calculate derived parameters
+- **5. Visualizations and statistics**: create plots and compare groups with statistical tools
 """)
 
 # Sidebar navigation
@@ -43,7 +42,10 @@ st.sidebar.markdown("Use the pages in the sidebar to navigate through different 
 
 # Data status indicator
 if st.session_state.main_data is not None:
-    st.sidebar.success(f"✅ Data loaded: {len(st.session_state.main_data)} samples")
+    dataset_label = st.session_state.get("main_dataset_name", "Main analysis dataset")
+    st.sidebar.success(f"✅ {dataset_label}: {len(st.session_state.main_data)} records")
+    comparison_names = st.session_state.get("comparison_dataset_names", [])
+    st.sidebar.write(f"**Comparison datasets:** {len(comparison_names)}")
     
     # Show basic data info
     st.sidebar.markdown("### Data Summary")
@@ -61,28 +63,40 @@ if st.session_state.main_data is not None:
         unique_zones = st.session_state.main_data['Zone'].nunique()
         st.sidebar.write(f"**Zones**: {unique_zones}")
 else:
-    st.sidebar.info("📁 No data loaded yet. Go to Data Upload to get started.")
+    st.sidebar.info("📁 No main dataset selected. Start at Step 1 to import data.")
 
 # Main content area
-col1, col2, col3 = st.columns(3)
+col1, col2, col3, col4, col5 = st.columns(5)
 
 with col1:
-    st.subheader("📁 Data Upload")
-    st.markdown("Upload your geochemical data files (CSV/Excel) and validate the data structure.")
-    if st.button("Go to Data Upload", use_container_width=True):
-        st.switch_page("pages/1_Data_Upload.py")
+    st.subheader("1. Data upload and online databases")
+    st.markdown("Import named datasets from files and online sources.")
+    if st.button("Open Step 1", use_container_width=True):
+        st.switch_page("pages/1_Data_Upload_and_Database_Handling.py")
 
 with col2:
-    st.subheader("⚙️ Data Processing")
-    st.markdown("Clean, transform, and calculate derived geochemical parameters.")
-    if st.button("Go to Data Processing", use_container_width=True):
-        st.switch_page("pages/2_Data_Processing.py")
+    st.subheader("2. M3G database handling")
+    st.markdown("Inspect, create, and safely update M3G reference libraries.")
+    if st.button("Open Step 2", use_container_width=True):
+        st.switch_page("pages/2_M3G_Database_Handling.py")
 
 with col3:
-    st.subheader("📊 Visualizations")
-    st.markdown("Create interactive plots and charts for data exploration and publication.")
-    if st.button("Go to Visualizations", use_container_width=True):
-        st.switch_page("pages/3_Visualizations.py")
+    st.subheader("3. Dataset query")
+    st.markdown("Filter one dataset or query the full dataset library together.")
+    if st.button("Open Step 3", use_container_width=True):
+        st.switch_page("pages/3_Dataset_Query.py")
+
+with col4:
+    st.subheader("4. Data processing and validation")
+    st.markdown("Validate, clean, transform, and calculate derived geochemical parameters.")
+    if st.button("Open Step 4", use_container_width=True):
+        st.switch_page("pages/4_Data_Processing_and_Validation.py")
+
+with col5:
+    st.subheader("5. Visualizations and statistics")
+    st.markdown("Create interactive plots and compare groups with statistical analyses.")
+    if st.button("Open Step 5", use_container_width=True):
+        st.switch_page("pages/5_Visualizations_and_Statistics.py")
 
 # Quick start section
 st.markdown("---")
@@ -90,12 +104,10 @@ st.subheader("🚀 Quick Start Guide")
 
 with st.expander("How to use this application"):
     st.markdown("""
-    1. **Upload Data**: Start by uploading your geochemical data files in the Data Upload section
-    2. **Validate Structure**: Ensure your data has the required columns (Sample, major elements, trace elements)
-    3. **Process Data**: Clean your data and calculate derived parameters like Mg#, εNd, εHf
-    4. **Visualize**: Create interactive plots to explore your data
-    5. **Analyze**: Perform statistical analysis and generate summary tables
-    6. **Export**: Download processed data and visualizations
+    1. **Import and assign roles**: Add datasets, choose one for the main analysis, and optionally flag comparison datasets
+    2. **Query datasets**: Filter a single dataset or query all datasets as a combined table
+    3. **Process and validate**: Inspect data quality, clean data, and calculate derived parameters
+    4. **Visualize and analyze**: Create plots, explore groups, and run statistics
     """)
 
 with st.expander("Supported Data Formats"):

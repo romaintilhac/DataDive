@@ -223,223 +223,25 @@ class GlobalDatabase:
             return {'error': f'Error loading file: {str(e)}'}
     
     def connect_to_georoc(self, query_params: Dict = None):
-        """Connect to GEOROC database and fetch data"""
-        try:
-            # GEOROC uses a different API structure
-            # For now, we'll implement a placeholder that simulates the connection
-            # In production, you would need API keys or different endpoints
-            
-            # Create enhanced synthetic data based on GEOROC-style compositions
-            georoc_data = self._create_enhanced_georoc_data(query_params)
-            
-            # Add to databases
-            setting = query_params.get('setting', 'UNKNOWN') if query_params else 'UNKNOWN'
-            db_name = f"GEOROC_{setting.replace(' ', '_')}"
-            self.databases[db_name] = georoc_data
-            
-            return {'success': f'Loaded {len(georoc_data)} samples from GEOROC (simulated)', 'database_name': db_name}
-                
-        except Exception as e:
-            return {'error': f'Error processing GEOROC data: {str(e)}'}
+        """Legacy API: GEOROC exports are imported through the online-source UI."""
+        return {'error': 'Direct GEOROC API search is not configured. Request a DIGIS API key and import a downloaded export through the Online geochemistry databases section.'}
     
     def connect_to_petdb(self, query_params: Dict = None):
-        """Connect to PetDB database and fetch data"""
-        try:
-            # PetDB/EarthChem APIs require specific authentication
-            # For now, we'll create enhanced synthetic data representative of PetDB
-            
-            # Create enhanced synthetic data based on PetDB-style compositions
-            petdb_data = self._create_enhanced_petdb_data(query_params)
-            
-            # Add to databases
-            rocktype = query_params.get('rocktype', 'UNKNOWN') if query_params else 'UNKNOWN'
-            db_name = f"PetDB_{rocktype.replace(' ', '_')}"
-            self.databases[db_name] = petdb_data
-            
-            return {'success': f'Loaded {len(petdb_data)} samples from PetDB (simulated)', 'database_name': db_name}
-                
-        except Exception as e:
-            return {'error': f'Error processing PetDB data: {str(e)}'}
+        """Legacy API: use PetDB 2.0 and import its export through the UI."""
+        return {'error': 'Use PetDB 2.0 to search and export real records, then import the file through the Online geochemistry databases section.'}
     
     def connect_to_earthchem(self, query_params: Dict = None):
-        """Connect to EarthChem database and fetch data"""
-        try:
-            # EarthChem APIs require specific authentication and endpoints
-            # For now, we'll create enhanced synthetic data representative of EarthChem
-            
-            # Create enhanced synthetic data based on EarthChem-style compositions
-            earthchem_data = self._create_enhanced_earthchem_data(query_params)
-            
-            # Add to databases
-            rocktype = query_params.get('rocktype', 'UNKNOWN') if query_params else 'UNKNOWN'
-            db_name = f"EarthChem_{rocktype.replace(' ', '_')}"
-            self.databases[db_name] = earthchem_data
-            
-            return {'success': f'Loaded {len(earthchem_data)} samples from EarthChem (simulated)', 'database_name': db_name}
-                
-        except Exception as e:
-            return {'error': f'Error processing EarthChem data: {str(e)}'}
+        """Legacy API: EarthChem exports are imported through the online-source UI."""
+        return {'error': 'Direct EarthChem search is not configured. Download a dataset from EarthChem and import it through the Online geochemistry databases section.'}
     
     def search_online_databases(self, rock_type: str = None, setting: str = None, 
                                elements: List[str] = None, limit: int = 100):
-        """Search multiple online databases with unified parameters"""
-        results = {}
-        
-        # Try GEOROC
-        if setting:
-            georoc_params = {
-                'setting': setting.upper(),
-                'limit': limit
-            }
-            if rock_type:
-                georoc_params['rocktype'] = rock_type.upper()
-            
-            georoc_result = self.connect_to_georoc(georoc_params)
-            results['GEOROC'] = georoc_result
-        
-        # Try PetDB
-        if rock_type:
-            petdb_params = {
-                'rocktype': rock_type,
-                'limit': limit
-            }
-            petdb_result = self.connect_to_petdb(petdb_params)
-            results['PetDB'] = petdb_result
-        
-        # Try EarthChem
-        earthchem_params = {
-            'rocktype': rock_type if rock_type else 'igneous',
-            'limit': limit
-        }
-        earthchem_result = self.connect_to_earthchem(earthchem_params)
-        results['EarthChem'] = earthchem_result
-        
-        return results
-    
-    def _create_enhanced_georoc_data(self, query_params: Dict = None) -> pd.DataFrame:
-        """Create enhanced GEOROC-style synthetic data with more samples"""
-        np.random.seed(42)  # For reproducible results
-        
-        setting = query_params.get('setting', 'VOLCANIC ARC') if query_params else 'VOLCANIC ARC'
-        n_samples = min(query_params.get('limit', 50), 200) if query_params else 50
-        
-        # Generate sample names
-        samples = [f"GEOROC_{setting.replace(' ', '_')}_{i:03d}" for i in range(1, n_samples + 1)]
-        
-        # Base compositions vary by setting
-        if 'ARC' in setting.upper():
-            base_data = self._create_arc_basalt_reference().iloc[0].to_dict()
-        elif 'RIDGE' in setting.upper():
-            base_data = self._create_morb_reference().iloc[0].to_dict()
-        elif 'ISLAND' in setting.upper():
-            base_data = self._create_oib_reference().iloc[0].to_dict()
-        else:
-            base_data = self._create_arc_basalt_reference().iloc[0].to_dict()
-        
-        # Generate variations
-        data = {'Sample': samples}
-        for element, base_value in base_data.items():
-            if element not in ['Sample', 'Lithology', 'Tectonic_Setting']:
-                if isinstance(base_value, (int, float)):
-                    # Add realistic geological variation (±20%)
-                    variations = np.random.normal(base_value, base_value * 0.1, n_samples)
-                    variations = np.maximum(variations, 0)  # No negative values
-                    data[element] = variations
-        
-        data['Lithology'] = [setting.title() for _ in range(n_samples)]
-        data['Tectonic_Setting'] = [setting for _ in range(n_samples)]
-        data['Database'] = ['GEOROC' for _ in range(n_samples)]
-        
-        return pd.DataFrame(data)
-    
-    def _create_enhanced_petdb_data(self, query_params: Dict = None) -> pd.DataFrame:
-        """Create enhanced PetDB-style synthetic data with more samples"""
-        np.random.seed(43)  # For reproducible results
-        
-        rocktype = query_params.get('rocktype', 'MORB') if query_params else 'MORB'
-        n_samples = min(query_params.get('limit', 50), 200) if query_params else 50
-        
-        # Generate sample names
-        samples = [f"PetDB_{rocktype}_{i:03d}" for i in range(1, n_samples + 1)]
-        
-        # Base compositions vary by rock type
-        if 'MORB' in rocktype.upper():
-            base_data = self._create_morb_reference().iloc[0].to_dict()
-        elif 'OIB' in rocktype.upper():
-            base_data = self._create_oib_reference().iloc[0].to_dict()
-        else:
-            base_data = self._create_morb_reference().iloc[0].to_dict()
-        
-        # Generate variations
-        data = {'Sample': samples}
-        for element, base_value in base_data.items():
-            if element not in ['Sample', 'Lithology', 'Tectonic_Setting']:
-                if isinstance(base_value, (int, float)):
-                    # Add realistic geological variation (±15%)
-                    variations = np.random.normal(base_value, base_value * 0.08, n_samples)
-                    variations = np.maximum(variations, 0)  # No negative values
-                    data[element] = variations
-        
-        data['Lithology'] = [rocktype for _ in range(n_samples)]
-        data['Tectonic_Setting'] = ['Marine' for _ in range(n_samples)]
-        data['Database'] = ['PetDB' for _ in range(n_samples)]
-        
-        return pd.DataFrame(data)
-    
-    def _create_enhanced_earthchem_data(self, query_params: Dict = None) -> pd.DataFrame:
-        """Create enhanced EarthChem-style synthetic data with more samples"""
-        np.random.seed(44)  # For reproducible results
-        
-        rocktype = query_params.get('rocktype', 'igneous') if query_params else 'igneous'
-        n_samples = min(query_params.get('limit', 50), 200) if query_params else 50
-        
-        # Generate sample names
-        samples = [f"EarthChem_{rocktype}_{i:03d}" for i in range(1, n_samples + 1)]
-        
-        # Use mixed compositions for general igneous
-        base_data = self._create_continental_crust_reference().iloc[0].to_dict()
-        
-        # Generate variations
-        data = {'Sample': samples}
-        for element, base_value in base_data.items():
-            if element not in ['Sample', 'Lithology', 'Tectonic_Setting']:
-                if isinstance(base_value, (int, float)):
-                    # Add realistic geological variation (±25%)
-                    variations = np.random.normal(base_value, base_value * 0.12, n_samples)
-                    variations = np.maximum(variations, 0)  # No negative values
-                    data[element] = variations
-        
-        data['Lithology'] = [rocktype.title() for _ in range(n_samples)]
-        data['Tectonic_Setting'] = ['Continental' for _ in range(n_samples)]
-        data['Database'] = ['EarthChem' for _ in range(n_samples)]
-        
-        return pd.DataFrame(data)
-    
+        """Online connections are intentionally not simulated as real records."""
+        return {source: {'status': 'not_connected', 'message': 'Use the source portal and import its export from the Online geochemistry databases section.'} for source in ('GEOROC', 'PetDB', 'EarthChem')}
+
     def test_online_connectivity(self):
-        """Test connectivity to online databases"""
-        connectivity_results = {}
-        
-        # Since the actual APIs require authentication or different endpoints,
-        # we'll provide information about the simulated connectivity
-        connectivity_results['GEOROC'] = {
-            'status': 'simulated',
-            'message': 'Enhanced synthetic data based on GEOROC compositions',
-            'note': 'Production requires API keys and proper authentication'
-        }
-        
-        connectivity_results['PetDB'] = {
-            'status': 'simulated',
-            'message': 'Enhanced synthetic data based on PetDB compositions',
-            'note': 'Production requires API keys and proper authentication'
-        }
-        
-        connectivity_results['EarthChem'] = {
-            'status': 'simulated',
-            'message': 'Enhanced synthetic data based on EarthChem compositions',
-            'note': 'Production requires API keys and proper authentication'
-        }
-        
-        return connectivity_results
+        """Return accurate status: the import workflow opens portals, not API sessions."""
+        return {source: {'status': 'portal_import', 'message': 'Open the source portal and import a downloaded export.'} for source in ('GEOROC', 'PetDB', 'EarthChem', 'GeoReM')}
     
     def get_database(self, name: str) -> Optional[pd.DataFrame]:
         """Get a reference database by name"""

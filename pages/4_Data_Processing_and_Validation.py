@@ -5,20 +5,20 @@ from utils.calculations import GeochemicalCalculator
 from utils.data_processing import DataProcessor
 from utils.pyrolite_integration import PyroliteAnalyzer
 
-st.set_page_config(page_title="Data Processing", page_icon="⚙️", layout="wide")
+st.set_page_config(page_title="3. Data processing and validation", page_icon="⚙️", layout="wide")
 
 if "main_data" not in st.session_state:
     st.session_state.main_data = None
 if "processed_data" not in st.session_state:
     st.session_state.processed_data = None
 
-st.title("⚙️ Data Processing and Calculations")
+st.title("3. Data processing and validation")
 
 # Check if data is loaded
 if st.session_state.main_data is None:
     st.warning("⚠️ No data loaded. Please upload data first.")
-    if st.button("Go to Data Upload"):
-        st.switch_page("pages/1_Data_Upload.py")
+    if st.button("Open Step 1: Data upload and online databases"):
+        st.switch_page("pages/1_Data_Upload_and_Database_Handling.py")
     st.stop()
 
 # Initialize calculators
@@ -42,8 +42,17 @@ if pyrolite_available:
 else:
     st.info("ℹ️ Pyrolite not available - Using standard normalization functions")
 
-# Current data
-df = st.session_state.main_data.copy()
+# Use the Step 3 query result when available, otherwise continue with the
+# already processed frame or the selected main dataset.
+if st.session_state.get("analysis_data") is not None:
+    df = st.session_state.analysis_data.copy()
+    query_scope = st.session_state.get("dataset_query_scope", "selected dataset")
+    st.info(f"Processing the Step 3 query result from **{query_scope}** ({len(df):,} rows).")
+elif st.session_state.get("processed_data") is not None:
+    df = st.session_state.processed_data.copy()
+    st.info("Continuing with the processed dataset.")
+else:
+    df = st.session_state.main_data.copy()
 
 st.header("📊 Current Dataset Overview")
 
@@ -58,6 +67,73 @@ with col3:
 with col4:
     if 'Lithology' in df.columns:
         st.metric("Lithologies", df['Lithology'].nunique())
+
+# Validate, inspect, and clean the uploaded dataset before calculations.
+st.header("🔍 Data Validation and Inspection")
+issues = data_processor.validate_data(df)
+summary = data_processor.get_data_summary(df)
+
+validation_col, summary_col = st.columns(2)
+with validation_col:
+    st.subheader("Validation results")
+    if issues.get("missing_required"):
+        st.error("Missing required columns: " + ", ".join(issues["missing_required"]))
+    else:
+        st.success("All required columns are present.")
+    if issues.get("empty_columns"):
+        st.warning("Empty columns: " + ", ".join(issues["empty_columns"]))
+    if issues.get("invalid_values"):
+        st.warning("Potentially invalid values")
+        for issue in issues["invalid_values"]:
+            st.write(f"- {issue}")
+
+with summary_col:
+    st.subheader("Dataset summary")
+    st.metric("Rows", summary["total_samples"])
+    st.metric("Columns", summary["total_columns"])
+    st.metric("Missing values", summary["missing_values"])
+    if "unique_samples" in summary:
+        st.metric("Unique sample IDs", summary["unique_samples"])
+    if "lithologies" in summary:
+        st.metric("Lithologies", summary["lithologies"])
+    if "zones" in summary:
+        st.metric("Zones", summary["zones"])
+
+with st.expander("Preview uploaded data and column types"):
+    st.dataframe(df.head(10), use_container_width=True, height=300)
+    column_info = pd.DataFrame([
+        {
+            "Column": column,
+            "Type": str(df[column].dtype),
+            "Non-null": int(df[column].count()),
+            "Missing": int(df[column].isna().sum()),
+            "Unique": int(df[column].nunique(dropna=True)),
+        }
+        for column in df.columns
+    ])
+    st.dataframe(column_info, use_container_width=True, hide_index=True)
+
+with st.expander("🧹 Clean the dataset"):
+    clean_col, clean_action_col = st.columns([2, 1])
+    with clean_col:
+        remove_duplicates_opt = st.checkbox(
+            "Remove duplicate samples", value=True, key="clean_remove_duplicates"
+        )
+        fill_missing_opt = st.checkbox(
+            "Fill missing values", value=True, key="clean_fill_missing"
+        )
+    with clean_action_col:
+        st.caption("Cleaning replaces the current working result. Your imported named datasets remain in the library.")
+        if st.button("Clean data", type="primary", key="clean_data_button"):
+            cleaned_df = data_processor.clean_data(
+                df,
+                remove_duplicates=remove_duplicates_opt,
+                fill_missing=fill_missing_opt,
+            )
+            st.session_state.processed_data = cleaned_df
+            st.session_state.analysis_data = None
+            st.success(f"Cleaned dataset: {len(cleaned_df)} rows.")
+            st.rerun()
 
 # Data processing options
 st.header("🔧 Processing Options")
@@ -97,6 +173,7 @@ with tab1:
                 
                 # Update session state
                 st.session_state.processed_data = df
+                st.session_state.analysis_data = None
                 st.success("✅ Basic calculations completed!")
         
         # Enhanced calculations option
@@ -124,6 +201,7 @@ with tab1:
                     
                     # Update session state
                     st.session_state.processed_data = df
+                    st.session_state.analysis_data = None
                     st.success("✅ Enhanced calculations completed!")
                     
                 except Exception as e:
@@ -183,6 +261,7 @@ with tab2:
                 
                 # Update session state
                 st.session_state.processed_data = df
+                st.session_state.analysis_data = None
                 st.success("✅ Isotope calculations completed!")
     
     with col2:
@@ -231,6 +310,7 @@ with tab3:
                 
                 # Update session state
                 st.session_state.processed_data = df
+                st.session_state.analysis_data = None
                 st.success("✅ Element normalization completed!")
     
     with col2:
@@ -315,6 +395,7 @@ with tab4:
             
             # Update session state
             st.session_state.processed_data = filtered_df
+            st.session_state.analysis_data = None
             st.success(f"✅ Filters applied! {len(filtered_df)} samples remaining.")
     
     with col2:
@@ -350,6 +431,7 @@ if st.button("Run All Calculations", type="primary", use_container_width=True):
         
         # Update session state
         st.session_state.processed_data = processed_df
+        st.session_state.analysis_data = None
         
         st.success("✅ Complete processing finished!")
         

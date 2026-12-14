@@ -7,6 +7,7 @@ import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 import plotly.express as px
+from utils.plot_styles import add_separate_encoding_legends
 from typing import List, Dict, Optional, Union
 
 # Some supported pyrolite releases still reference NumPy's removed ``np.bool``
@@ -71,7 +72,10 @@ class PyroliteAnalyzer:
     def create_ree_spider_plot(self, df: pd.DataFrame, 
                               reference: str = 'Chondrite_PON',
                               sample_col: str = 'Sample',
-                              color_col: Optional[str] = None) -> go.Figure:
+                              color_col: Optional[str] = None,
+                              style_col: Optional[str] = None,
+                              color_map: Optional[dict] = None,
+                              symbol_map: Optional[dict] = None) -> go.Figure:
         """
         Create REE spider plot using pyrolite normalization
         
@@ -107,6 +111,8 @@ class PyroliteAnalyzer:
         if color_col and color_col in df.columns:
             unique_groups = df[color_col].unique()
             colors = px.colors.qualitative.Set1
+            color_map = color_map or {}
+            symbol_map = symbol_map or {}
             
             for i, group in enumerate(unique_groups):
                 group_data = df_norm[df_norm[color_col] == group]
@@ -121,12 +127,17 @@ class PyroliteAnalyzer:
                             y=y_values,
                             mode='lines+markers',
                             name=f"{row[sample_col]} ({group})",
-                            line=dict(color=colors[i % len(colors)]),
-                            marker=dict(size=6),
+                            line=dict(color=color_map.get(str(group), colors[i % len(colors)])),
+                            marker=dict(
+                                size=6,
+                                color=color_map.get(str(group), colors[i % len(colors)]),
+                                symbol=symbol_map.get(str(row[style_col]), "circle") if style_col else "circle",
+                            ),
                             showlegend=(idx == group_data.index[0])
                         ))
         else:
             colors = px.colors.qualitative.Set1
+            symbol_map = symbol_map or {}
             for idx, row in df_norm.iterrows():
                 y_values = [row[col] for col in available_cols if pd.notna(row[col])]
                 x_values = [col.replace(f'_{norm_suffix}', '') for col in available_cols if pd.notna(row[col])]
@@ -151,10 +162,17 @@ class PyroliteAnalyzer:
             height=600
         )
         
+        add_separate_encoding_legends(
+            fig, df, color_col=color_col, style_col=style_col,
+            color_map=color_map, symbol_map=symbol_map,
+        )
         return fig
     
     def create_tas_diagram(self, df: pd.DataFrame, 
-                          color_col: Optional[str] = None) -> go.Figure:
+                          color_col: Optional[str] = None,
+                          style_col: Optional[str] = None,
+                          color_map: Optional[dict] = None,
+                          symbol_map: Optional[dict] = None) -> go.Figure:
         """
         Create TAS (Total Alkali-Silica) classification diagram
         
@@ -178,40 +196,17 @@ class PyroliteAnalyzer:
         df_plot = df.copy()
         df_plot['Total_Alkalis'] = df_plot['Na2O'] + df_plot['K2O']
         
-        # Create scatter plot
-        fig = go.Figure()
-        
-        if color_col and color_col in df.columns:
-            unique_groups = df[color_col].unique()
-            colors = px.colors.qualitative.Set1
-            
-            for i, group in enumerate(unique_groups):
-                group_data = df_plot[df_plot[color_col] == group]
-                
-                fig.add_trace(go.Scatter(
-                    x=group_data['SiO2'],
-                    y=group_data['Total_Alkalis'],
-                    mode='markers',
-                    name=group,
-                    marker=dict(
-                        color=colors[i % len(colors)],
-                        size=8,
-                        line=dict(width=1, color='black')
-                    )
-                ))
-        else:
-            fig.add_trace(go.Scatter(
-                x=df_plot['SiO2'],
-                y=df_plot['Total_Alkalis'],
-                mode='markers',
-                name='Samples',
-                marker=dict(
-                    color='blue',
-                    size=8,
-                    line=dict(width=1, color='black')
-                )
-            ))
-        
+        # Create one point layer so color and marker encodings can be independent.
+        palette = px.colors.qualitative.Set1
+        fig = px.scatter(
+            df_plot, x="SiO2", y="Total_Alkalis",
+            color=color_col, symbol=style_col,
+            color_discrete_map=color_map or {}, symbol_map=symbol_map or {},
+            color_discrete_sequence=palette,
+            hover_data=["Sample"] if "Sample" in df_plot.columns else None,
+        )
+        fig.update_traces(marker=dict(size=8, line=dict(width=1, color="black")))
+
         # Add TAS classification fields (simplified)
         # This is a basic implementation - pyrolite provides more detailed fields
         fig.add_shape(
@@ -231,6 +226,10 @@ class PyroliteAnalyzer:
             yaxis=dict(range=[0, 20])
         )
         
+        add_separate_encoding_legends(
+            fig, df, color_col=color_col, style_col=style_col,
+            color_map=color_map, symbol_map=symbol_map,
+        )
         return fig
     
     def calculate_mineral_chemistry(self, df: pd.DataFrame, 

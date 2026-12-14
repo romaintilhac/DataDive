@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple
 import matplotlib.pyplot as plt
 import seaborn as sns
 from utils.constants import CHONDRITE_VALUES, PRIMITIVE_MANTLE_VALUES
+from utils.plot_styles import add_separate_encoding_legends
 
 class GeochemicalPlotter:
     """Class for creating geochemical visualizations"""
@@ -27,6 +28,8 @@ class GeochemicalPlotter:
                            log_x: bool = False,
                            log_y: bool = False,
                            color_map: Dict = None,
+                           style_col: str = None,
+                           symbol_map: Dict = None,
                            x_label: str = None,
                            y_label: str = None,
                            color_sequence: List[str] = None) -> go.Figure:
@@ -37,12 +40,14 @@ class GeochemicalPlotter:
             x=x_col, 
             y=y_col, 
             color=color_col,
+            symbol=style_col,
             size=size_col,
             hover_data=['Sample'] if 'Sample' in df.columns else None,
             title=title or f"{y_col} vs {x_col}",
             log_x=log_x,
             log_y=log_y,
             color_discrete_map=color_map or {},
+            symbol_map=symbol_map or {},
             color_discrete_sequence=color_sequence or self.color_schemes.get(color_col, px.colors.qualitative.Plotly)
         )
         
@@ -56,11 +61,18 @@ class GeochemicalPlotter:
             height=500
         )
         
+        add_separate_encoding_legends(
+            fig, df, color_col=color_col, style_col=style_col,
+            color_map=color_map, symbol_map=symbol_map,
+        )
         return fig
     
     def create_harker_diagram(self, df: pd.DataFrame, 
                              element: str, 
-                             color_col: str = None) -> go.Figure:
+                             color_col: str = None,
+                             style_col: str = None,
+                             color_map: Dict = None,
+                             symbol_map: Dict = None) -> go.Figure:
         """Create Harker diagram (element vs SiO2)"""
         
         if 'SiO2' not in df.columns or element not in df.columns:
@@ -72,8 +84,11 @@ class GeochemicalPlotter:
             x='SiO2',
             y=element,
             color=color_col,
+            symbol=style_col,
             hover_data=['Sample'] if 'Sample' in df.columns else None,
             title=f"Harker Diagram: {element} vs SiO2",
+            color_discrete_map=color_map or {},
+            symbol_map=symbol_map or {},
             color_discrete_sequence=self.color_schemes.get(color_col, px.colors.qualitative.Plotly)
         )
         
@@ -85,11 +100,18 @@ class GeochemicalPlotter:
             height=500
         )
         
+        add_separate_encoding_legends(
+            fig, df, color_col=color_col, style_col=style_col,
+            color_map=color_map, symbol_map=symbol_map,
+        )
         return fig
     
     def create_ree_spider_plot(self, df: pd.DataFrame, 
                               normalize: str = 'chondrite',
-                              color_col: str = None) -> go.Figure:
+                              color_col: str = None,
+                              style_col: str = None,
+                              color_map: Dict = None,
+                              symbol_map: Dict = None) -> go.Figure:
         """Create REE spider diagram"""
         
         ree_elements = ['La', 'Ce', 'Pr', 'Nd', 'Sm', 'Eu', 'Gd', 'Tb', 'Dy', 'Ho', 'Er', 'Tm', 'Yb', 'Lu']
@@ -114,10 +136,12 @@ class GeochemicalPlotter:
         fig = go.Figure()
         
         # Create color mapping
-        if color_col and color_col in df.columns:
-            unique_values = df[color_col].unique()
-            color_map = {val: self.color_schemes.get(color_col, px.colors.qualitative.Plotly)[i % len(self.color_schemes.get(color_col, px.colors.qualitative.Plotly))] 
-                        for i, val in enumerate(unique_values)}
+        effective_color_map = color_map or {}
+        if color_col and color_col in df.columns and not effective_color_map:
+            unique_values = df[color_col].dropna().unique()
+            palette = self.color_schemes.get(color_col, px.colors.qualitative.Plotly)
+            effective_color_map = {str(val): palette[i % len(palette)] for i, val in enumerate(unique_values)}
+        symbol_map = symbol_map or {}
         
         # Plot each sample
         for idx, row in df.iterrows():
@@ -131,7 +155,8 @@ class GeochemicalPlotter:
                     x_labels.append(elem)
             
             if y_values:
-                line_color = color_map.get(row[color_col], 'blue') if color_col and color_col in df.columns else 'blue'
+                line_color = effective_color_map.get(str(row[color_col]), 'blue') if color_col and color_col in df.columns else 'blue'
+                marker_symbol = symbol_map.get(str(row[style_col]), 'circle') if style_col and style_col in df.columns else 'circle'
                 sample_name = row['Sample'] if 'Sample' in df.columns else f'Sample {idx}'
                 group_name = f"{row[color_col]} - {sample_name}" if color_col and color_col in df.columns else sample_name
                 
@@ -141,7 +166,7 @@ class GeochemicalPlotter:
                     mode='lines+markers',
                     name=group_name,
                     line=dict(color=line_color),
-                    marker=dict(color=line_color, size=6)
+                    marker=dict(color=line_color, size=6, symbol=marker_symbol)
                 ))
         
         fig.update_layout(
@@ -155,11 +180,18 @@ class GeochemicalPlotter:
             showlegend=True
         )
         
+        add_separate_encoding_legends(
+            fig, df, color_col=color_col, style_col=style_col,
+            color_map=effective_color_map, symbol_map=symbol_map,
+        )
         return fig
     
     def create_multi_element_plot(self, df: pd.DataFrame, 
                                  elements: List[str] = None,
-                                 color_col: str = None) -> go.Figure:
+                                 color_col: str = None,
+                                 style_col: str = None,
+                                 color_map: Dict = None,
+                                 symbol_map: Dict = None) -> go.Figure:
         """Create multi-element spider plot normalized to primitive mantle"""
         
         default_elements = ['Ba', 'Th', 'U', 'Nb', 'Ta', 'La', 'Ce', 'Pr', 'Nd', 'Sr', 'Sm', 'Zr', 'Hf', 'Eu', 'Gd', 'Tb', 'Dy', 'Ho', 'Er', 'Tm', 'Yb', 'Lu']
@@ -177,10 +209,12 @@ class GeochemicalPlotter:
         fig = go.Figure()
         
         # Create color mapping
-        if color_col and color_col in df.columns:
-            unique_values = df[color_col].unique()
-            color_map = {val: self.color_schemes.get(color_col, px.colors.qualitative.Plotly)[i % len(self.color_schemes.get(color_col, px.colors.qualitative.Plotly))] 
-                        for i, val in enumerate(unique_values)}
+        effective_color_map = color_map or {}
+        if color_col and color_col in df.columns and not effective_color_map:
+            unique_values = df[color_col].dropna().unique()
+            palette = self.color_schemes.get(color_col, px.colors.qualitative.Plotly)
+            effective_color_map = {str(val): palette[i % len(palette)] for i, val in enumerate(unique_values)}
+        symbol_map = symbol_map or {}
         
         # Plot each sample
         for idx, row in df.iterrows():
@@ -194,7 +228,8 @@ class GeochemicalPlotter:
                     x_labels.append(elem)
             
             if y_values:
-                line_color = color_map.get(row[color_col], 'blue') if color_col and color_col in df.columns else 'blue'
+                line_color = effective_color_map.get(str(row[color_col]), 'blue') if color_col and color_col in df.columns else 'blue'
+                marker_symbol = symbol_map.get(str(row[style_col]), 'circle') if style_col and style_col in df.columns else 'circle'
                 sample_name = row['Sample'] if 'Sample' in df.columns else f'Sample {idx}'
                 group_name = f"{row[color_col]} - {sample_name}" if color_col and color_col in df.columns else sample_name
                 
@@ -204,7 +239,7 @@ class GeochemicalPlotter:
                     mode='lines+markers',
                     name=group_name,
                     line=dict(color=line_color),
-                    marker=dict(color=line_color, size=6)
+                    marker=dict(color=line_color, size=6, symbol=marker_symbol)
                 ))
         
         fig.update_layout(
@@ -218,12 +253,17 @@ class GeochemicalPlotter:
             showlegend=True
         )
         
+        add_separate_encoding_legends(
+            fig, df, color_col=color_col, style_col=style_col,
+            color_map=effective_color_map, symbol_map=symbol_map,
+        )
         return fig
     
     def create_box_plot(self, df: pd.DataFrame, 
                        y_col: str, 
                        x_col: str = None, 
-                       title: str = None) -> go.Figure:
+                       title: str = None,
+                       color_map: Dict = None) -> go.Figure:
         """Create box plot for comparing groups"""
         
         if x_col and x_col in df.columns:
@@ -233,6 +273,7 @@ class GeochemicalPlotter:
                 y=y_col,
                 title=title or f"{y_col} by {x_col}",
                 color=x_col,
+                color_discrete_map=color_map or {},
                 color_discrete_sequence=self.color_schemes.get(x_col, px.colors.qualitative.Plotly)
             )
         else:
@@ -253,7 +294,8 @@ class GeochemicalPlotter:
     def create_histogram(self, df: pd.DataFrame, 
                         col: str, 
                         color_col: str = None,
-                        bins: int = 30) -> go.Figure:
+                        bins: int = 30,
+                        color_map: Dict = None) -> go.Figure:
         """Create histogram"""
         
         if color_col and color_col in df.columns:
@@ -263,6 +305,7 @@ class GeochemicalPlotter:
                 color=color_col,
                 nbins=bins,
                 title=f"Distribution of {col}",
+                color_discrete_map=color_map or {},
                 color_discrete_sequence=self.color_schemes.get(color_col, px.colors.qualitative.Plotly)
             )
         else:
@@ -321,7 +364,10 @@ class GeochemicalPlotter:
     def create_epsilon_plot(self, df: pd.DataFrame, 
                            epsilon_x: str = 'εNd', 
                            epsilon_y: str = 'εHf',
-                           color_col: str = None) -> go.Figure:
+                           color_col: str = None,
+                           style_col: str = None,
+                           color_map: Dict = None,
+                           symbol_map: Dict = None) -> go.Figure:
         """Create epsilon-epsilon plot"""
         
         if epsilon_x not in df.columns or epsilon_y not in df.columns:
@@ -333,8 +379,11 @@ class GeochemicalPlotter:
             x=epsilon_x,
             y=epsilon_y,
             color=color_col,
+            symbol=style_col,
             hover_data=['Sample'] if 'Sample' in df.columns else None,
             title=f"{epsilon_y} vs {epsilon_x}",
+            color_discrete_map=color_map or {},
+            symbol_map=symbol_map or {},
             color_discrete_sequence=self.color_schemes.get(color_col, px.colors.qualitative.Plotly)
         )
         
@@ -350,10 +399,18 @@ class GeochemicalPlotter:
             height=500
         )
         
+        add_separate_encoding_legends(
+            fig, df, color_col=color_col, style_col=style_col,
+            color_map=color_map, symbol_map=symbol_map,
+        )
         return fig
     
     def create_classification_plot(self, df: pd.DataFrame, 
-                                  plot_type: str = 'TAS') -> go.Figure:
+                                  plot_type: str = 'TAS',
+                                  color_col: str = None,
+                                  style_col: str = None,
+                                  color_map: Dict = None,
+                                  symbol_map: Dict = None) -> go.Figure:
         """Create classification diagrams"""
         
         if plot_type == 'TAS':
@@ -362,14 +419,17 @@ class GeochemicalPlotter:
                 st.error("Required columns not found for TAS diagram: SiO2, Na2O, K2O")
                 return go.Figure()
             
-            df['Total_Alkali'] = df['Na2O'] + df['K2O']
-            
+            df_plot = df.copy()
+            df_plot['Total_Alkali'] = df_plot['Na2O'] + df_plot['K2O']
             fig = px.scatter(
-                df,
+                df_plot,
                 x='SiO2',
                 y='Total_Alkali',
-                color='Lithology' if 'Lithology' in df.columns else None,
-                hover_data=['Sample'] if 'Sample' in df.columns else None,
+                color=color_col,
+                symbol=style_col,
+                color_discrete_map=color_map or {},
+                symbol_map=symbol_map or {},
+                hover_data=['Sample'] if 'Sample' in df_plot.columns else None,
                 title="Total Alkali vs Silica (TAS) Diagram"
             )
             
@@ -397,17 +457,20 @@ class GeochemicalPlotter:
             F_norm = F / total
             M_norm = M / total
             
-            fig = go.Figure()
-            
-            # This is a simplified AFM plot - full ternary would require more complex plotting
-            fig.add_trace(go.Scatter(
-                x=F_norm,
-                y=A_norm,
-                mode='markers',
-                marker=dict(size=8),
-                text=df['Sample'] if 'Sample' in df.columns else None,
-                name='Samples'
-            ))
+            afm_df = pd.DataFrame({"FeO_norm": F_norm, "Alkali_norm": A_norm}, index=df.index)
+            if color_col and color_col in df.columns:
+                afm_df[color_col] = df[color_col].astype(str)
+            if style_col and style_col in df.columns:
+                afm_df[style_col] = df[style_col].astype(str)
+            if "Sample" in df.columns:
+                afm_df["Sample"] = df["Sample"]
+            fig = px.scatter(
+                afm_df, x="FeO_norm", y="Alkali_norm",
+                color=color_col, symbol=style_col,
+                color_discrete_map=color_map or {}, symbol_map=symbol_map or {},
+                hover_data=["Sample"] if "Sample" in afm_df.columns else None,
+                title="AFM Diagram (Simplified)",
+            )
             
             fig.update_layout(
                 title="AFM Diagram (Simplified)",
@@ -418,4 +481,8 @@ class GeochemicalPlotter:
                 height=500
             )
         
+        add_separate_encoding_legends(
+            fig, df, color_col=color_col, style_col=style_col,
+            color_map=color_map, symbol_map=symbol_map,
+        )
         return fig

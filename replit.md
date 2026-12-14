@@ -38,13 +38,18 @@ Preferred communication style: Simple, everyday language.
 - Data status indicators
 - Navigation overview
 
-### 2. Data Upload Module (`pages/1_Data_Upload.py`)
-- File upload interface supporting CSV and Excel
-- Data validation and quality checks
-- Multi-file processing capabilities
-- Interactive data preview
+### 1. Data upload and database handling (`pages/1_Data_Upload_and_Database_Handling.py`)
+- One local-file uploader that accepts a file or multi-file batch
+- Named dataset library with one main-analysis role and optional comparison roles
+- M3G reference database management and online database access/import
+- Per-dataset preview and export
 
-### 3. Data Processing Module (`pages/2_Data_Processing.py`)
+### 2. Dataset query (`pages/2_Dataset_Query.py`)
+- Query one named dataset or all datasets together
+- Apply iterative AND/OR filters to categorical and numeric columns
+- Pass the filtered result to processing and visualization
+
+### 3. Data processing and validation (`pages/3_Data_Processing_and_Validation.py`)
 - Enhanced geochemical calculations and derived parameters
 - Data cleaning and transformation
 - Advanced isotope ratio calculations with age corrections
@@ -52,18 +57,14 @@ Preferred communication style: Simple, everyday language.
 - Normalization procedures
 - Enhanced column reordering with intelligent suffix handling
 
-### 4. Visualization Module (`pages/3_Visualizations.py`)
+### 4. Visualizations and statistics (`pages/4_Visualizations_and_Statistics.py`)
 - Interactive plotting with Plotly
 - Geochemical classification diagrams
 - Enhanced REE spider diagrams with proper formatting
 - Statistical visualizations
 - Custom plot generation
 
-### 5. Statistical Analysis Module (`pages/4_Statistical_Analysis.py`)
-- Correlation analysis
-- Principal Component Analysis (PCA)
-- Cluster analysis
-- Statistical summaries
+This workspace combines interactive visualization and statistical analysis.
 
 ### 6. Enhanced Utility Classes
 - **DataProcessor**: Enhanced file loading, validation, and intelligent merging
