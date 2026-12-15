@@ -6,8 +6,8 @@ render_sidebar_navigation()
 from utils.dataset_registry import ensure_dataset_registry, activate_main_dataset
 from utils.statistical_analysis_ui import render_statistical_analysis
 
-st.title("8. Statistical analysis")
-render_page_intro("Choose a dataset from the library to explore summary statistics, correlations, group comparisons, and multivariate patterns.")
+st.title("9. Statistical analysis")
+render_page_intro("Choose a library dataset to summarize compositions, compare groups, inspect correlations, and explore multivariate patterns.")
 
 library = ensure_dataset_registry()
 names = list(library)

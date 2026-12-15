@@ -13,14 +13,26 @@ from utils.navigation import (
 render_sidebar_navigation()
 
 logo_path = Path(__file__).resolve().parent.parent / "assets" / "datadive-logo.png"
-st.image(str(logo_path), width=620)
+hero_logo, hero_links = st.columns([5, 2])
+with hero_logo:
+    st.image(str(logo_path), width=620)
+with hero_links:
+    st.markdown(
+        '<div style="display:flex;justify-content:flex-end;padding:20px 12px 0 0;">'
+        '<a href="https://github.com/romaintilhac/DataDive" target="_blank" '
+        'aria-label="DataDive on GitHub" title="GitHub">'
+        '<img src="https://cdn.simpleicons.org/github/181717" alt="GitHub" '
+        'style="width:52px;height:52px;display:block;">'
+        '</a></div>',
+        unsafe_allow_html=True,
+    )
 st.markdown(
-    '<p style="font-size:1.55rem;font-weight:500;line-height:1.4;max-width:1100px;">'
-    "A modular workspace for geochemical data import, processing, visualization, and analysis."
+    '<p style="font-size:1.8rem;font-weight:600;line-height:1.35;max-width:1250px;">'
+    "Bring datasets together. Explore.<br>Turn them into clear figures."
     "</p>",
     unsafe_allow_html=True,
 )
-st.page_link("pages/10_User_Guide.py", label="Read the user guide and workflow instructions", icon="📘")
+st.caption("Created by [Romain Tilhac](https://romaintilhac.github.io)")
 
 library = ensure_dataset_registry()
 if library:
@@ -35,7 +47,7 @@ categories = [
         [
             ("1. File upload", "Import one or more local files as a named raw dataset.", "pages/1_Data_Import.py", "📁"),
             ("2. Online search", "Under development. Search online geochemistry sources and save retrieved data.", "pages/2_Online_Search.py", "🌐"),
-            ("3. Manage library", "Save or reset the dataset library and manage M3G reference copies.", "pages/3_Database_Handling.py", "🧪"),
+            ("3. Manage library", "Edit and combine datasets, manage validated M3G updates, and save the library.", "pages/3_Database_Handling.py", "🧪"),
         ],
     ),
     (
@@ -51,8 +63,9 @@ categories = [
         "Visualize",
         VISUALIZE_COLOR,
         [
-            ("7. Plots & diagrams", "Explore geochemical plots, categories, colors, marker styles, and axes.", "pages/7_Visualizations.py", "📊"),
-            ("8. Statistical analysis", "Run statistical analyses on a selected library dataset.", "pages/8_Statistical_Analysis.py", "📈"),
+            ("7. Plots & diagrams", "Build geochemical diagrams with adjustable axes, colors, symbols, and error bars.", "pages/7_Visualizations.py", "📊"),
+            ("8. Plot gallery", "Collect plots and arrange compatible diagrams into multi-panel figures.", "pages/8_Plot_Gallery.py", "🗂️"),
+            ("9. Statistical analysis", "Explore summaries, correlations, group comparisons, and multivariate patterns.", "pages/8_Statistical_Analysis.py", "📈"),
         ],
     ),
 ]

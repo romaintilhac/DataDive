@@ -28,7 +28,7 @@ if 'multi_file_loader' not in st.session_state:
 data_processor = st.session_state.data_processor
 multi_file_loader = st.session_state.multi_file_loader
 # Single local-file uploader. Multiple files can be combined into one named dataset.
-render_page_intro("Upload one file or a batch of files and save it as a named raw dataset. Use Module 4 to create a separately named mapped copy.")
+render_page_intro("Upload one file or a batch and save it as a named raw dataset. Use Data mapping to create a separately named mapped copy.")
 uploaded_files = st.file_uploader(
     "Choose CSV or Excel files",
     accept_multiple_files=True,

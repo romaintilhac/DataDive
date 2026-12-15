@@ -29,7 +29,7 @@ if "processed_data" not in st.session_state:
     st.session_state.processed_data = None
 
 st.title("7. Plots & diagrams")
-render_page_intro("Select a library dataset and build common geochemical plots with editable axes, category colors, and marker styles. Use metadata fields to define groups.")
+render_page_intro("Choose a library dataset, build geochemical diagrams, and adjust axes, groups, colors, marker styles, and error bars. Add selected results to the Plot gallery for panel layouts.")
 
 dataset_library = ensure_dataset_registry()
 dataset_names = list(dataset_library)
@@ -48,7 +48,7 @@ if dataset_names:
 # Check if data is loaded
 if st.session_state.main_data is None:
     st.warning("⚠️ No data loaded. Please upload data first.")
-    if st.button("Open Module 1: File upload", type="primary"):
+    if st.button("Open File upload", type="primary"):
         st.switch_page("pages/1_Data_Import.py")
     st.stop()
 
@@ -292,12 +292,51 @@ for _key in list(st.session_state.keys()):
             _base_name = _key.removesuffix("_plot").replace("_", " ").title()
             plot_registry.setdefault(_base_name, _figure)
 
-def _record_plot(figure, plot_type, legacy_key):
-    """Store a created figure as a new named plot or update the selected one."""
+def _add_to_gallery_button(figure, *, source_key, key, plot_type):
+    if st.button("Add to gallery", key=f"add_to_gallery_{key}", icon="➕"):
+        gallery = st.session_state.setdefault("plot_gallery", {})
+        base = str(plot_type).strip() or "Plot"
+        name = base
+        index = 2
+        while name in gallery:
+            name = f"{base} ({index})"
+            index += 1
+        source_frame = st.session_state.get(f"_plot_source_{source_key}")
+        layout_meta = figure.layout.meta if isinstance(figure.layout.meta, dict) else {}
+        gallery[name] = {
+            "figure": figure,
+            "data": source_frame.copy() if isinstance(source_frame, pd.DataFrame) else None,
+            "dataset": st.session_state.get(f"_plot_dataset_{source_key}", ""),
+            "plot_type": plot_type,
+            "plot_area_ratio": float(layout_meta.get("datadive_plot_area_ratio", 1.5)),
+        }
+        st.success(f"Added **{name}** to the plot gallery.")
+
+
+def _record_plot(figure, plot_type, legacy_key, source_frame=None):
+    """Add a new named plot by default, or replace a target for an explicit update."""
     figure = apply_plot_style(figure, plot_style)
-    if st.session_state.get("_pending_plot_action") == "update" and plot_registry:
+    source_frame = df if source_frame is None else source_frame
+    st.session_state[f"_plot_source_{legacy_key}"] = source_frame.copy()
+    st.session_state[f"_plot_dataset_{legacy_key}"] = st.session_state.get("visualization_dataset_selector", "")
+    source_keys = st.session_state.setdefault("visual_plot_source_keys", {})
+    ratio_prefixes = st.session_state.setdefault("visual_plot_ratio_prefixes", {})
+    ratio_prefix_by_source = {
+        "current_plot": "visual_current",
+        "ternary_plot": "visual_ternary",
+        "ree_plot": "visual_ree",
+        "multi_plot": "visual_multi_element",
+        "tas_plot": "visual_tas",
+        "afm_plot": "visual_afm",
+        "epsilon_plot": "visual_epsilon",
+        "custom_plot": "visual_custom_ratio",
+    }
+    action = st.session_state.pop("_pending_plot_action", "create")
+    if action == "update" and plot_registry:
         name = st.session_state.get("visual_plot_target", next(iter(plot_registry)))
         plot_registry[name] = figure
+        source_keys[name] = legacy_key
+        ratio_prefixes[name] = ratio_prefix_by_source.get(legacy_key, f"plot_stack_{hashlib.sha1(name.encode()).hexdigest()[:12]}")
         st.success(f"Updated plot {name}.")
     else:
         base_name = plot_type
@@ -307,6 +346,8 @@ def _record_plot(figure, plot_type, legacy_key):
             name = f"{base_name} ({index})"
             index += 1
         plot_registry[name] = figure
+        source_keys[name] = legacy_key
+        ratio_prefixes[name] = ratio_prefix_by_source.get(legacy_key, f"plot_stack_{hashlib.sha1(name.encode()).hexdigest()[:12]}")
         st.session_state["visual_plot_target"] = name
         st.success(f"Created plot {name}.")
     st.session_state[legacy_key] = figure
@@ -615,20 +656,20 @@ with tab_binary:
         scatter_preset = st.selectbox("Binary plot preset", scatter_presets, key="scatter_plot_preset")
         x_options = ["SiO2"] if scatter_preset.startswith("Harker") and "SiO2" in numeric_cols else numeric_cols
         x_default = x_options.index("SiO2") if "SiO2" in x_options else 0
-        x_axis = st.selectbox("X-axis", x_options, index=x_default, key="scatter_x_axis")
+        x_axis_col, x_unit_col, log_x_col, x_label_col = st.columns([2, 1, 1, 2])
+        x_axis = x_axis_col.selectbox("X-axis", x_options, index=x_default, key="scatter_x_axis")
         x_default_unit = "wt%" if x_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
-        x_unit_col, log_x_col = st.columns([1, 1])
         x_unit = x_unit_col.text_input("X-axis unit", value=x_default_unit, key="scatter_x_unit")
         log_x = log_x_col.checkbox("Log X-axis", key="scatter_log_x")
-        x_label = st.text_input("X-axis label", value=x_axis, key="scatter_x_label")
+        x_label = x_label_col.text_input("X-axis label", value=x_axis, key="scatter_x_label")
 
         y_default = 1 if len(numeric_cols) > 1 else 0
-        y_axis = st.selectbox("Y-axis", numeric_cols, index=y_default, key="scatter_y_axis")
+        y_axis_col, y_unit_col, log_y_col, y_label_col = st.columns([2, 1, 1, 2])
+        y_axis = y_axis_col.selectbox("Y-axis", numeric_cols, index=y_default, key="scatter_y_axis")
         y_default_unit = "wt%" if y_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
-        y_unit_col, log_y_col = st.columns([1, 1])
         y_unit = y_unit_col.text_input("Y-axis unit", value=y_default_unit, key="scatter_y_unit")
         log_y = log_y_col.checkbox("Log Y-axis", key="scatter_log_y")
-        y_label = st.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
+        y_label = y_label_col.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
         size_by = st.selectbox("Size by", ["None"] + numeric_cols, key="scatter_size_by")
         with st.expander("Error bars · optional", expanded=False):
             scatter_error_settings = _render_error_bar_controls("scatter_error", numeric_cols)
@@ -646,10 +687,9 @@ with tab_binary:
             _record_plot(fig, "Binary plot", "current_plot")
     with col2:
         if "current_plot" in st.session_state:
-            st.session_state.current_plot = render_plot_area_ratio(st.session_state.current_plot, "visual_current")
-            st.plotly_chart(st.session_state.current_plot, use_container_width=False, key="visual_current_scatter")
+            st.caption("View and adjust this plot in the Created plot stack below.")
         else:
-            st.info("Choose axes and create a binary plot to preview it here.")
+            st.info("Choose axes and create a binary plot; it will appear in the Created plot stack below.")
 
 with tab_ternary:
     st.subheader("🔺 Ternary diagrams")
@@ -714,10 +754,9 @@ with tab_ternary:
                 st.warning("No rows have three non-negative components with a positive total.")
     with col2:
         if "ternary_plot" in st.session_state:
-            st.session_state.ternary_plot = render_plot_area_ratio(st.session_state.ternary_plot, "visual_ternary")
-            st.plotly_chart(st.session_state.ternary_plot, use_container_width=False, key="visual_ternary_plot")
+            st.caption("View and adjust this plot in the Created plot stack below.")
         else:
-            st.info("Choose three components and create a ternary plot to preview it here.")
+            st.info("Choose three components and create a ternary plot; it will appear in the Created plot stack below.")
 
 with tab_geochemical:
     st.subheader("🧪 Geochemical diagrams")
@@ -751,10 +790,9 @@ with tab_geochemical:
     
     with col2:
         if 'ree_plot' in st.session_state:
-            st.session_state.ree_plot = render_plot_area_ratio(st.session_state.ree_plot, "visual_ree")
-            st.plotly_chart(st.session_state.ree_plot, use_container_width=False, key="visual_ree_spider")
+            st.caption("View and adjust this plot in the Created plot stack below.")
         else:
-            st.info("Configure REE spider settings and click 'Create REE Spider Plot'")
+            st.info("Configure REE spider settings and create a plot; it will appear in the Created plot stack below.")
     
     # Multi-element Plot
     st.subheader("🌐 Multi-element Plot")
@@ -786,10 +824,9 @@ with tab_geochemical:
     
     with col2:
         if 'multi_plot' in st.session_state:
-            st.session_state.multi_plot = render_plot_area_ratio(st.session_state.multi_plot, "visual_multi_element")
-            st.plotly_chart(st.session_state.multi_plot, use_container_width=False, key="visual_multi_element")
+            st.caption("View and adjust this plot in the Created plot stack below.")
         else:
-            st.info("Configure multi-element settings and click 'Create Multi-element Plot'")
+            st.info("Configure multi-element settings and create a plot; it will appear in the Created plot stack below.")
 
 with tab_geochemical:
     st.subheader("🎯 Classification diagrams")
@@ -830,10 +867,9 @@ with tab_geochemical:
     
     with col2:
         if 'tas_plot' in st.session_state:
-            st.session_state.tas_plot = render_plot_area_ratio(st.session_state.tas_plot, "visual_tas")
-            st.plotly_chart(st.session_state.tas_plot, use_container_width=False, key="visual_tas")
+            st.caption("View and adjust this plot in the Created plot stack below.")
         else:
-            st.info("Configure TAS diagram settings and click 'Create TAS Diagram'")
+            st.info("Configure TAS settings and create a plot; it will appear in the Created plot stack below.")
     
     # AFM diagram
     st.subheader("🔺 AFM Diagram")
@@ -874,10 +910,9 @@ with tab_geochemical:
     
     with col2:
         if 'afm_plot' in st.session_state:
-            st.session_state.afm_plot = render_plot_area_ratio(st.session_state.afm_plot, "visual_afm")
-            st.plotly_chart(st.session_state.afm_plot, use_container_width=False, key="visual_afm")
+            st.caption("View and adjust this plot in the Created plot stack below.")
         else:
-            st.info("Configure AFM diagram settings and click 'Create AFM Diagram'")
+            st.info("Configure AFM settings and create a plot; it will appear in the Created plot stack below.")
 
 with tab_geochemical:
     st.subheader("🔬 Pyrolite calculations")
@@ -992,10 +1027,9 @@ with tab_custom:
             st.info("Epsilon values are not in this dataset. Process the data first to calculate them.")
     with col2:
         if "epsilon_plot" in st.session_state:
-            st.session_state.epsilon_plot = render_plot_area_ratio(st.session_state.epsilon_plot, "visual_epsilon")
-            st.plotly_chart(st.session_state.epsilon_plot, use_container_width=False, key="visual_epsilon")
+            st.caption("View and adjust this plot in the Created plot stack below.")
         else:
-            st.info("Create an epsilon plot to preview it here.")
+            st.info("Create an epsilon plot; it will appear in the Created plot stack below.")
 
     st.markdown("### Custom binary diagram")
     st.caption("Choose a measured column or a calculated ratio independently for each axis.")
@@ -1003,35 +1037,37 @@ with tab_custom:
     with col1:
         x_mode = st.radio("X-axis source", ["Column", "Ratio"], horizontal=True, key="custom_x_mode")
         if x_mode == "Column":
-            x_axis = st.selectbox("X-axis column", numeric_cols, key="custom_x_column")
+            x_controls = st.columns([2, 1, 1, 2])
+            x_axis = x_controls[0].selectbox("X-axis", numeric_cols, key="custom_x_column")
             x_numerator = x_denominator = None
             x_default_unit = "wt%" if x_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
         else:
-            x_ratio_cols = st.columns(2)
-            x_numerator = x_ratio_cols[0].selectbox("X numerator", numeric_cols, key="custom_x_numerator")
-            x_denominator = x_ratio_cols[1].selectbox("X denominator", numeric_cols, key="custom_x_denominator")
+            x_controls = st.columns([1.35, 1.35, 1, 1, 1.7])
+            x_numerator = x_controls[0].selectbox("X numerator", numeric_cols, key="custom_x_numerator")
+            x_denominator = x_controls[1].selectbox("X denominator", numeric_cols, key="custom_x_denominator")
             x_axis = "__datadive_custom_x_ratio"
             x_default_unit = ""
-        x_units, x_log_col = st.columns([1, 1])
-        x_unit = x_units.text_input("X-axis unit", value=x_default_unit, key="custom_x_unit")
-        log_x = x_log_col.checkbox("Log X-axis", key="custom_log_x")
-        x_label = st.text_input("X-axis label", value=x_axis if x_mode == "Column" else f"{x_numerator}/{x_denominator}", key="custom_x_label")
+        unit_index, log_index, label_index = (1, 2, 3) if x_mode == "Column" else (2, 3, 4)
+        x_unit = x_controls[unit_index].text_input("X-axis unit", value=x_default_unit, key="custom_x_unit")
+        log_x = x_controls[log_index].checkbox("Log X-axis", key="custom_log_x")
+        x_label = x_controls[label_index].text_input("X-axis label", value=x_axis if x_mode == "Column" else f"{x_numerator}/{x_denominator}", key="custom_x_label")
 
         y_mode = st.radio("Y-axis source", ["Column", "Ratio"], horizontal=True, key="custom_y_mode")
         if y_mode == "Column":
-            y_axis = st.selectbox("Y-axis column", numeric_cols, key="custom_y_column")
+            y_controls = st.columns([2, 1, 1, 2])
+            y_axis = y_controls[0].selectbox("Y-axis", numeric_cols, key="custom_y_column")
             y_numerator = y_denominator = None
             y_default_unit = "wt%" if y_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
         else:
-            y_ratio_cols = st.columns(2)
-            y_numerator = y_ratio_cols[0].selectbox("Y numerator", numeric_cols, key="custom_y_numerator")
-            y_denominator = y_ratio_cols[1].selectbox("Y denominator", numeric_cols, key="custom_y_denominator")
+            y_controls = st.columns([1.35, 1.35, 1, 1, 1.7])
+            y_numerator = y_controls[0].selectbox("Y numerator", numeric_cols, key="custom_y_numerator")
+            y_denominator = y_controls[1].selectbox("Y denominator", numeric_cols, key="custom_y_denominator")
             y_axis = "__datadive_custom_y_ratio"
             y_default_unit = ""
-        y_units, y_log_col = st.columns([1, 1])
-        y_unit = y_units.text_input("Y-axis unit", value=y_default_unit, key="custom_y_unit")
-        log_y = y_log_col.checkbox("Log Y-axis", key="custom_log_y")
-        y_label = st.text_input("Y-axis label", value=y_axis if y_mode == "Column" else f"{y_numerator}/{y_denominator}", key="custom_y_label")
+        unit_index, log_index, label_index = (1, 2, 3) if y_mode == "Column" else (2, 3, 4)
+        y_unit = y_controls[unit_index].text_input("Y-axis unit", value=y_default_unit, key="custom_y_unit")
+        log_y = y_controls[log_index].checkbox("Log Y-axis", key="custom_log_y")
+        y_label = y_controls[label_index].text_input("Y-axis label", value=y_axis if y_mode == "Column" else f"{y_numerator}/{y_denominator}", key="custom_y_label")
         size_by = st.selectbox("Size by", ["None"] + numeric_cols, key="custom_size_by")
         with st.expander("Error bars · optional", expanded=False):
             custom_error_settings = _render_error_bar_controls("custom_error", numeric_cols)
@@ -1076,13 +1112,43 @@ with tab_custom:
             if custom_error_settings["mode"] == "Choose columns manually":
                 settings = custom_error_settings
             fig = _apply_error_bars(fig, x_axis, y_axis, source_frame=df_custom, settings=settings)
-            _record_plot(fig, "Custom binary plot", "custom_plot")
+            _record_plot(fig, "Custom binary plot", "custom_plot", source_frame=df_custom)
     with col2:
         if "custom_plot" in st.session_state:
-            st.session_state.custom_plot = render_plot_area_ratio(st.session_state.custom_plot, "visual_custom_ratio")
-            st.plotly_chart(st.session_state.custom_plot, use_container_width=False, key="visual_custom_ratio")
+            st.caption("View and adjust this plot in the Created plot stack below.")
         else:
-            st.info("Create a custom binary plot to preview it here.")
+            st.info("Create a custom binary plot; it will appear in the Created plot stack below.")
+
+st.header("Created plot stack")
+if plot_registry:
+    stack_names = list(plot_registry)
+    stack_tabs = st.tabs(stack_names)
+    source_keys = st.session_state.setdefault("visual_plot_source_keys", {})
+    ratio_prefixes = st.session_state.setdefault("visual_plot_ratio_prefixes", {})
+    for stack_name, stack_tab in zip(stack_names, stack_tabs):
+        with stack_tab:
+            stack_figure = plot_registry[stack_name]
+            ratio_prefix = ratio_prefixes.setdefault(
+                stack_name, f"plot_stack_{hashlib.sha1(stack_name.encode()).hexdigest()[:12]}"
+            )
+            stack_figure = render_plot_area_ratio(stack_figure, ratio_prefix)
+            plot_registry[stack_name] = stack_figure
+            st.plotly_chart(
+                stack_figure,
+                use_container_width=False,
+                key=f"plot_stack_{hashlib.sha1(stack_name.encode()).hexdigest()[:12]}",
+            )
+            source_key = source_keys.get(stack_name)
+            if source_key:
+                _add_to_gallery_button(
+                    stack_figure,
+                    source_key=source_key,
+                    key=f"stack_{hashlib.sha1(stack_name.encode()).hexdigest()[:12]}",
+                    plot_type=stack_name,
+                )
+else:
+    st.info("Create a plot above to add it to this tabbed stack.")
+
 
 # Export plots
 st.header("Save and export")
@@ -1110,13 +1176,9 @@ with col3:
         else:
             st.error("No current plot to export")
 
-# Plot gallery
-st.subheader("Plot gallery")
-if plot_registry:
-    plot_names = list(plot_registry)
-    if st.session_state.get("visual_plot_gallery_selection") not in plot_names:
-        st.session_state["visual_plot_gallery_selection"] = plot_names[0]
-    selected_plot = st.selectbox("Select plot to view", plot_names, key="visual_plot_gallery_selection")
-    st.plotly_chart(plot_registry[selected_plot], use_container_width=False, key=f"visual_plot_gallery_{hashlib.sha1(selected_plot.encode()).hexdigest()[:12]}")
+st.markdown("### Plot gallery")
+st.caption("Choose Add to gallery below any plot to collect it for panel layouts.")
+if st.session_state.get("plot_gallery"):
+    st.page_link("pages/8_Plot_Gallery.py", label="Open plot gallery and batch layout", icon="🗂️")
 else:
-    st.info("No plots created yet. Create some plots using the tabs above!")
+    st.info("Add selected plots to the gallery to arrange them as a multi-panel figure.")

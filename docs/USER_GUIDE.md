@@ -1,17 +1,28 @@
 # DataDive user guide
 
-DataDive is a modular workspace for exploring geochemical data. Each workflow module can select datasets from the shared library, and steps can save outputs as named datasets for later use.
+Bring datasets together. Explore. Turn them into clear figures. It is built with Python, Streamlit, pandas, Plotly, M3G, and Pyrolite. Each workflow module can select datasets from the shared library, and steps can save outputs as named datasets for later use.
 
 ## A typical workflow
 
 1. **File upload** — Import a CSV or Excel file. Save it as a raw dataset in the library.
 2. **Online search** — Search linked geochemistry sources. This page is under development; GEOROC API access is experimental.
-3. **Manage library** — Save or reset the DataDive dataset library, browse the M3G database, and append selected library datasets to an M3G copy.
+3. **Manage library** — Edit rows and columns, append datasets into a new or existing dataset, browse the M3G database, map and validate M3G updates, then save the library.
 4. **Data mapping** — Choose a library dataset, identify its sample column, classify metadata and measurements, edit values, then either save a mapped copy or confirm replacing the source.
 5. **Data processing** — Choose a dataset, review validation, run calculations or transformations, and either save a processed copy or confirm replacing the selected dataset.
 6. **Data query** — Filter one dataset or the whole library. Filters combine with AND or OR. Save the result as a named subdataset.
-7. **Plots & diagrams** — Choose a dataset, select axes and plot type, and group metadata with color and marker style controls.
-8. **Statistical analysis** — Choose a dataset and run summary, correlation, hypothesis, or multivariate analyses.
+7. **Plots & diagrams** — Choose a dataset, select axes and plot type, and group metadata with color and marker style controls. Use **Add to gallery** below a plot to collect it for a panel figure.
+8. **Plot gallery** — Arrange collected Cartesian plots horizontally, vertically, or in a grid. Each panel can use its saved plot or be replotted using selected numeric axes and metadata colors. Specialized plots such as ternary and spider diagrams remain available individually for now.
+9. **Statistical analysis** — Choose a dataset and run summary, correlation, group comparison, or multivariate analyses.
+
+## Edit and combine datasets
+
+In **3. Manage library → Edit dataset**, choose a dataset, select columns to delete, then mark rows for deletion directly in the editable table. Save the changes by replacing the dataset or creating a separately named copy.
+
+In **Combine datasets**, choose one or more source datasets. Columns are aligned by name and absent values stay empty. Save the appended records as a new dataset or append them to an existing destination. M3G updates use the specialized **Combine datasets into an M3G database** workflow: map sample identifiers, reference, material type, metadata, and composition variables, validate the result, inspect the report, and confirm the update. The shipped M3G original is read-only; updates target an editable local or personal copy.
+
+## Plot gallery
+
+Use **Add to gallery** under a plot in **7. Plots & diagrams**. Open **8. Plot gallery**, select plots, and choose a horizontal, vertical, or grid arrangement. For each Cartesian panel, select **Replot with selected axes** to choose numeric X and Y fields and an optional metadata color group. The first gallery release combines Cartesian plots; ternary, spider, and other specialized figures can still be viewed individually.
 
 ## Managing your dataset library
 
@@ -37,3 +48,7 @@ Keep a separate copy when you want to compare raw and transformed data later. Re
 - Keep publication references and source information as metadata so they remain attached to the dataset.
 - Use the teaching example to explore the visualization workflow without importing your own data.
 - Find the teaching example beside the user guide in the **Documentation** section of the sidebar.
+
+## Credits and acknowledgements
+
+DataDive is maintained by [Romain Tilhac](https://romaintilhac.github.io). See the [DataDive GitHub repository](https://github.com/romaintilhac/DataDive) for source code, issues, and project acknowledgements. DataDive builds on the Python geochemistry ecosystem, including M3G and Pyrolite; consult their respective project documentation and citation guidance when using their reference data or methods.

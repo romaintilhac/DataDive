@@ -137,7 +137,7 @@ def render_composition_library():
         except Exception as exc:
             st.error(f"Could not open database: {exc}")
 
-    st.subheader("Create and maintain local M3G libraries")
+    st.subheader("Manage M3G database")
     if bundled is not None:
         st.caption("The shipped original is read-only. These controls create local or personal copies; database updates are validated and backed up.")
         built_in_col, personal_col, default_col = st.columns(3)
@@ -193,11 +193,9 @@ def render_composition_library():
                         except Exception as exc:
                             st.error(f"Could not restore the personal default: {exc}")
 
-    st.subheader("Add records to an M3G reference library")
+    st.subheader("Combine datasets into an M3G database")
     st.caption(
-        "Choose any dataset already in the shared library, map its identifying and composition columns, validate it, "
-        "then select the M3G destination and confirm the append. Existing records are preserved; duplicate records are rejected. "
-        "Import files in Module 1 first."
+        "This is the M3G-specific combine workflow: choose a dataset already in the shared library, map its identifiers, metadata, and composition columns, validate it, then confirm the append to a local M3G copy. Existing records are preserved and duplicate records are rejected. Use the general Combine datasets section above for ordinary dataset merges."
     )
     dataset_library = ensure_dataset_registry()
     dataset_names = list(dataset_library)
@@ -245,7 +243,7 @@ def render_composition_library():
         with st.expander("Preview selected dataset", expanded=False):
             st.dataframe(source.head(8), use_container_width=True, hide_index=True)
 
-        st.markdown("#### Map M3G identifiers")
+        st.markdown("#### Map and validate incoming dataset")
         name_col, reference_col, type_col = st.columns(3)
         with name_col:
             name_source = choose_source("Record name", ["name", "Sample", "sample", "Sample_ID", "SampleID"])

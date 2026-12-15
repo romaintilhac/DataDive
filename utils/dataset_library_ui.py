@@ -3,6 +3,7 @@
 import pandas as pd
 import streamlit as st
 import re
+import hashlib
 
 from .navigation import render_page_intro
 from .dataset_registry import (
@@ -13,6 +14,8 @@ from .dataset_registry import (
     reset_dataset_library_locally,
     save_dataset_library_locally,
     serialize_dataset_library,
+    register_dataset,
+    replace_dataset,
 )
 
 
@@ -86,6 +89,105 @@ def render_library_persistence_controls():
     load_error = st.session_state.get("dataset_library_load_error")
     if load_error:
         st.error(f"The saved dataset library could not be loaded: {load_error}")
+
+
+def render_dataset_editor_and_combiner():
+    """Edit one library dataset or append several datasets into a named result."""
+    library = ensure_dataset_registry()
+    names = list(library)
+    st.subheader("Edit dataset")
+    if not names:
+        st.info("Import a dataset first to edit or combine it.")
+        return
+
+    selected = st.selectbox("Dataset to edit", names, key="library_edit_dataset")
+    item = library[selected]
+    frame = item["data"].copy()
+    frame_signature = hashlib.sha1(pd.util.hash_pandas_object(frame, index=True).values.tobytes()).hexdigest()[:10]
+    st.caption(f"{selected} · {len(frame):,} rows × {len(frame.columns):,} columns")
+    columns_key = f"library_drop_columns_{selected}"
+    st.session_state[columns_key] = [column for column in st.session_state.get(columns_key, []) if column in frame.columns]
+    remove_cols = st.multiselect(
+        "Columns to delete", list(frame.columns), key=columns_key,
+        help="Choose columns to remove from the edited dataset.",
+    )
+    edited = frame.drop(columns=remove_cols, errors="ignore")
+    st.caption("Mark rows for deletion in the table, then save the edited dataset below.")
+    editor_frame = edited.copy()
+    delete_column = "Delete this row"
+    while delete_column in editor_frame.columns:
+        delete_column = f"_{delete_column}"
+    editor_frame.insert(0, delete_column, False)
+    changed = st.data_editor(
+        editor_frame, hide_index=True, use_container_width=True, num_rows="fixed",
+        key=f"library_row_editor_{selected}_{frame_signature}",
+        column_config={delete_column: st.column_config.CheckboxColumn("Delete row")},
+    )
+    delete_mask = changed[delete_column].fillna(False).astype(bool)
+    result = changed.loc[~delete_mask, edited.columns].copy()
+    out_col, name_col, save_col = st.columns([1.2, 1.5, 1.2])
+    with out_col:
+        output_mode = st.radio("Save edit as", ["Replace dataset", "Save as new dataset"], key="library_edit_mode", horizontal=True)
+    with name_col:
+        new_name = st.text_input("New dataset name", value=f"{selected} · edited", key="library_edit_name", disabled=output_mode == "Replace dataset")
+    with save_col:
+        st.write("")
+        if st.button("Save edited dataset", type="primary", key="save_library_edit", use_container_width=True):
+            try:
+                metadata = [column for column in item.get("metadata_columns", []) if column in result.columns]
+                if output_mode == "Replace dataset":
+                    replace_dataset(selected, result, metadata_columns=metadata)
+                    st.success(f"Updated **{selected}** ({len(result):,} rows).")
+                else:
+                    actual = register_dataset(result, new_name, metadata_columns=metadata)
+                    st.success(f"Saved edited data as **{actual}**.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Could not save edited dataset: {exc}")
+
+    st.divider()
+    st.subheader("Combine datasets")
+    st.caption("Append records from one or more library datasets. Columns are aligned by name; missing fields remain empty. Choose an existing dataset as the destination to update it, including a working M3G copy.")
+    destination_mode = st.radio(
+        "Combination result", ["Save as a new dataset", "Append to an existing dataset"],
+        key="library_combine_mode", horizontal=True,
+    )
+    dest_col, new_col = st.columns(2)
+    with dest_col:
+        destination = st.selectbox("Destination dataset", names, key="library_combine_destination", disabled=destination_mode != "Append to an existing dataset")
+    with new_col:
+        result_name = st.text_input("Combined dataset name", value="Combined dataset", key="library_combine_name", disabled=destination_mode != "Save as a new dataset")
+    source_options = [name for name in names if destination_mode != "Append to an existing dataset" or name != destination]
+    st.session_state["library_combine_sources"] = [
+        name for name in st.session_state.get("library_combine_sources", []) if name in source_options
+    ]
+    source_names = st.multiselect(
+        "Datasets to append", source_options, default=[], key="library_combine_sources",
+        help="Select one or more sources. Columns are matched by name; M3G records can be mapped and validated below.",
+    )
+    if source_names:
+        sample_frames = [library[name]["data"] for name in source_names]
+        if destination_mode == "Append to an existing dataset":
+            sample_frames.insert(0, library[destination]["data"])
+        combined_preview = pd.concat(sample_frames, ignore_index=True, sort=False)
+        st.caption(f"Preview · {len(combined_preview):,} rows × {len(combined_preview.columns):,} columns")
+        st.dataframe(combined_preview.head(12), use_container_width=True, hide_index=True)
+        if st.button("Combine selected datasets", type="primary", key="combine_library_datasets", use_container_width=True):
+            try:
+                if destination_mode == "Append to an existing dataset":
+                    combined = combined_preview
+                    metadata = list(dict.fromkeys(library[destination].get("metadata_columns", []) + [
+                        column for name in source_names for column in library[name].get("metadata_columns", [])
+                    ]))
+                    replace_dataset(destination, combined, metadata_columns=metadata)
+                    st.success(f"Appended {sum(len(library[name]['data']) for name in source_names):,} records to **{destination}**.")
+                else:
+                    metadata = list(dict.fromkeys(column for name in source_names for column in library[name].get("metadata_columns", [])))
+                    actual = register_dataset(combined_preview, result_name, metadata_columns=metadata)
+                    st.success(f"Combined datasets saved as **{actual}**.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Could not combine datasets: {exc}")
 
 
 def render_dataset_library():

@@ -12,15 +12,20 @@ PROCESS_COLOR = "#078579"
 VISUALIZE_COLOR = "#D99219"
 
 
-def render_page_intro(text: str):
-    """Render a clear, readable page purpose below the page title."""
-    st.markdown(
-        '<div style="font-size:1.28rem;line-height:1.45;font-weight:450;'
-        'max-width:1450px;margin:0 0 1.35rem;color:#35495b;">'
-        f"{escape(text)}"
-        "</div>",
-        unsafe_allow_html=True,
-    )
+def render_page_intro(text: str, *, help_link: bool = True):
+    """Render a clear page purpose and a consistent contextual guide link."""
+    intro_col, help_col = st.columns([8, 2]) if help_link else (st.container(), None)
+    with intro_col:
+        st.markdown(
+            '<div style="font-size:1.28rem;line-height:1.45;font-weight:450;'
+            'max-width:1450px;margin:0 0 1.35rem;color:#35495b;">'
+            f"{escape(text)}"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+    if help_col is not None:
+        with help_col:
+            st.page_link("pages/10_User_Guide.py", label="User guide", icon="📘")
 
 
 def render_sidebar_navigation():
@@ -62,8 +67,9 @@ def render_sidebar_navigation():
 
         st.markdown(f'<div style="display:block;width:100%;box-sizing:border-box;background:{VISUALIZE_COLOR};color:#fff;padding:8px 10px;margin:22px 0 8px;border-radius:4px;font-weight:700;">Visualize</div>', unsafe_allow_html=True)
         st.page_link("pages/7_Visualizations.py", label="7. Plots & diagrams", icon="📊")
-        st.page_link("pages/8_Statistical_Analysis.py", label="8. Statistical analysis", icon="📈")
+        st.page_link("pages/8_Plot_Gallery.py", label="8. Plot gallery", icon="🗂️")
+        st.page_link("pages/8_Statistical_Analysis.py", label="9. Statistical analysis", icon="📈")
 
-        st.markdown("#### Documentation")
+        st.markdown('<div style="display:block;width:100%;box-sizing:border-box;background:#64758A;color:#fff;padding:8px 10px;margin:24px 0 8px;border-radius:4px;font-weight:700;">Documentation</div>', unsafe_allow_html=True)
         st.page_link("pages/10_User_Guide.py", label="User guide", icon="📘")
         st.page_link("pages/9_Teaching_Example.py", label="Teaching example", icon="🎓")
