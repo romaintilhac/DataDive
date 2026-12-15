@@ -259,7 +259,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'dist_plot' in st.session_state:
-                st.plotly_chart(st.session_state.dist_plot, use_container_width=False)
+                st.plotly_chart(st.session_state.dist_plot, use_container_width=True, key="stats_distribution")
             
                 # Show normality test results
                 if 'normality_results' in st.session_state:
@@ -349,7 +349,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'corr_heatmap' in st.session_state:
-                st.plotly_chart(st.session_state.corr_heatmap, use_container_width=False)
+                st.plotly_chart(st.session_state.corr_heatmap, use_container_width=True, key="stats_correlation_heatmap")
             
                 # Show significant correlations
                 if 'corr_matrix' in st.session_state:
@@ -433,7 +433,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'pair_plot' in st.session_state:
-                st.plotly_chart(st.session_state.pair_plot, use_container_width=False)
+                st.plotly_chart(st.session_state.pair_plot, use_container_width=True, key="stats_pair_plot")
             
                 # Show regression statistics
                 if 'pair_stats' in st.session_state:
@@ -721,7 +721,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'pca_plot' in st.session_state:
-                st.plotly_chart(st.session_state.pca_plot, use_container_width=False)
+                st.plotly_chart(st.session_state.pca_plot, use_container_width=True, key="stats_pca_plot")
             
                 # Show explained variance
                 if 'pca_explained_variance' in st.session_state:
@@ -756,7 +756,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             fig.update_layout(width=800, height=400, template='plotly_white')
             if plot_button("Save/update PCA loadings plot", "save_pca_loadings_plot"):
                 record_plot(fig, "PCA loadings heatmap", "pca_loadings_plot")
-            st.plotly_chart(fig, use_container_width=False)
+            st.plotly_chart(fig, use_container_width=True, key="stats_pca_loadings_plot")
         
             # Show loadings table
             st.dataframe(components_df, use_container_width=True)
@@ -828,7 +828,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'cluster_plot' in st.session_state:
-                st.plotly_chart(st.session_state.cluster_plot, use_container_width=False)
+                st.plotly_chart(st.session_state.cluster_plot, use_container_width=True, key="stats_cluster_plot")
             
                 # Show clustering statistics
                 if 'silhouette_score' in st.session_state:
@@ -928,7 +928,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'outlier_plot' in st.session_state:
-                st.plotly_chart(st.session_state.outlier_plot, use_container_width=False)
+                st.plotly_chart(st.session_state.outlier_plot, use_container_width=True, key="stats_outlier_plot")
             
                 # Show outlier statistics
                 if 'outlier_info' in st.session_state:

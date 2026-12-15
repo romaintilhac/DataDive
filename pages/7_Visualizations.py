@@ -344,18 +344,41 @@ for _plot_name, _figure in list(plot_registry.items()):
     plot_registry[_plot_name] = apply_plot_style(_figure, plot_style)
 
 
-def _apply_error_bars(figure, x_axis, y_axis, source_frame=None):
+def _render_error_bar_controls(key_prefix, numeric_columns, *, element_plot=False):
+    """Render optional per-plot uncertainty controls and return their settings."""
+    enabled = st.checkbox("Add error bars to this plot", key=f"{key_prefix}_enabled")
+    mode = st.radio(
+        "Error values", ["Use axis + suffix", "Choose columns manually"], horizontal=True,
+        key=f"{key_prefix}_mode", disabled=not enabled,
+    )
+    suffix = st.text_input("Error-column suffix", value="_err", key=f"{key_prefix}_suffix", disabled=not enabled) if mode == "Use axis + suffix" else ""
+    x_column = y_column = None
+    if mode == "Choose columns manually":
+        options = ["None"] + numeric_columns
+        if element_plot:
+            y_choice = st.selectbox("Measurement error column", options, key=f"{key_prefix}_y", disabled=not enabled)
+        else:
+            cols = st.columns(2)
+            x_choice = cols[0].selectbox("X error column", options, key=f"{key_prefix}_x", disabled=not enabled)
+            y_choice = cols[1].selectbox("Y error column", options, key=f"{key_prefix}_y", disabled=not enabled)
+            x_column = None if x_choice == "None" else x_choice
+        y_column = None if y_choice == "None" else y_choice
+    return {"enabled": enabled, "mode": mode, "suffix": suffix, "x_column": x_column, "y_column": y_column}
+
+
+def _apply_error_bars(figure, x_axis, y_axis, source_frame=None, settings=None):
     """Apply error bars to Cartesian point traces whose coordinates match source columns."""
-    if not error_bars_enabled or not x_axis or not y_axis:
+    settings = settings or {"enabled": error_bars_enabled, "mode": error_mode, "suffix": error_suffix, "x_column": x_error_column, "y_column": y_error_column}
+    if not settings["enabled"] or not x_axis or not y_axis:
         return figure
     frame = source_frame if source_frame is not None else df
-    if error_mode == "Use axis + suffix":
-        x_error = x_axis + error_suffix
-        y_error = y_axis + error_suffix
+    if settings["mode"] == "Use axis + suffix":
+        x_error = x_axis + settings["suffix"]
+        y_error = y_axis + settings["suffix"]
         x_error = x_error if x_error in frame.columns else None
         y_error = y_error if y_error in frame.columns else None
     else:
-        x_error, y_error = x_error_column, y_error_column
+        x_error, y_error = settings["x_column"], settings["y_column"]
     if x_error is None and y_error is None:
         st.info("No matching error columns were found for these axes.")
         return figure
@@ -425,10 +448,14 @@ def _apply_error_bars(figure, x_axis, y_axis, source_frame=None):
     return figure
 
 
-def _apply_element_error_bars(figure, source_frame, normalization_values):
+def _apply_element_error_bars(figure, source_frame, normalization_values, settings=None):
     """Apply measurement uncertainty to normalized element spider traces."""
-    if not error_bars_enabled:
+    settings = settings or {"enabled": error_bars_enabled, "mode": error_mode, "suffix": error_suffix, "y_column": y_error_column}
+    if not settings["enabled"]:
         return figure
+    if normalization_values is None:
+        layout_meta = figure.layout.meta if isinstance(figure.layout.meta, dict) else {}
+        normalization_values = layout_meta.get("datadive_normalization_values", {})
     applied = 0
     for trace in figure.data:
         if not isinstance(trace, go.Scatter) or trace.customdata is None:
@@ -441,10 +468,10 @@ def _apply_element_error_bars(figure, source_frame, normalization_values):
         row = source_frame.iloc[row_position]
         matched = False
         for element in trace.x:
-            if error_mode == "Use axis + suffix":
-                error_column = f"{element}{error_suffix}"
+            if settings["mode"] == "Use axis + suffix":
+                error_column = f"{element}{settings['suffix']}"
             else:
-                error_column = y_error_column
+                error_column = settings.get("y_column")
             if error_column and error_column in source_frame.columns and element in normalization_values:
                 error_value = pd.to_numeric(pd.Series([row[error_column]]), errors="coerce").iloc[0]
                 divisor = normalization_values[element]
@@ -518,25 +545,14 @@ with tab1:
             y_label = st.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
             size_by = st.selectbox("Size by", ['None'] + numeric_cols, key="scatter_size_by")
             with st.expander("Error bars · optional", expanded=False):
-                error_bars_enabled = st.checkbox("Add error bars to this plot", key="plot_error_bars_enabled")
-                error_mode = st.radio(
-                    "Error values", ["Use axis + suffix", "Choose columns manually"], horizontal=True,
-                    key="plot_error_mode", disabled=not error_bars_enabled,
-                )
-                if error_mode == "Use axis + suffix":
-                    error_suffix = st.text_input("Error-column suffix", value="_err", key="plot_error_suffix", disabled=not error_bars_enabled)
-                    x_error_column = y_error_column = None
-                else:
-                    error_suffix = ""
-                    error_options = ["None"] + numeric_cols
-                    error_cols = st.columns(2)
-                    x_choice = error_cols[0].selectbox("X error column", error_options, key="plot_x_error_column", disabled=not error_bars_enabled)
-                    y_choice = error_cols[1].selectbox("Y error column", error_options, key="plot_y_error_column", disabled=not error_bars_enabled)
-                    x_error_column = None if x_choice == "None" else x_choice
-                    y_error_column = None if y_choice == "None" else y_choice
-                if error_mode == "Use axis + suffix":
-                    x_error_column = y_error_column = None
+                scatter_error_settings = _render_error_bar_controls("scatter_error", numeric_cols)
+                error_bars_enabled = scatter_error_settings["enabled"]
+                error_mode = scatter_error_settings["mode"]
+                error_suffix = scatter_error_settings["suffix"]
+                x_error_column = scatter_error_settings["x_column"]
+                y_error_column = scatter_error_settings["y_column"]
         elif len(numeric_cols) >= 3:
+            scatter_error_settings = {"enabled": False, "mode": "Use axis + suffix", "suffix": "_err", "x_column": None, "y_column": None}
             error_bars_enabled = False
             error_mode = "Use axis + suffix"
             error_suffix = "_err"
@@ -563,6 +579,7 @@ with tab1:
             c_label = ternary_label_cols[2].text_input("C-axis label", value=c_variable, key="scatter_ternary_c_label")
             st.caption("Rows are normalized to 100%; negative or incomplete compositions are omitted.")
         else:
+            scatter_error_settings = {"enabled": False, "mode": "Use axis + suffix", "suffix": "_err", "x_column": None, "y_column": None}
             error_bars_enabled = False
             error_mode = "Use axis + suffix"
             error_suffix = "_err"
@@ -582,7 +599,7 @@ with tab1:
                     y_label=f"{y_label} ({y_unit})" if y_unit.strip() else y_label,
                     color_sequence=palette
                 )
-                st.session_state.current_plot = _apply_error_bars(fig, x_axis, y_axis)
+                st.session_state.current_plot = _apply_error_bars(fig, x_axis, y_axis, settings=scatter_error_settings)
                 _record_plot(st.session_state.current_plot, "Scatter plot", "current_plot")
             elif len(numeric_cols) >= 3:
                 ternary_data = df[[a_variable, b_variable, c_variable]].apply(pd.to_numeric, errors="coerce")
@@ -617,7 +634,7 @@ with tab1:
     
     with col2:
         if 'current_plot' in st.session_state:
-            st.plotly_chart(st.session_state.current_plot, use_container_width=False)
+            st.plotly_chart(st.session_state.current_plot, use_container_width=True, key="visual_current_scatter")
         else:
             st.info("Configure plot settings and click 'Create Scatter Plot'")
     
@@ -633,16 +650,18 @@ with tab2:
         
         # Normalization
         normalize_to = st.selectbox("Normalize to", ["chondrite", "primitive_mantle"])
+        with st.expander("Error bars · optional", expanded=False):
+            ree_error_settings = _render_error_bar_controls("ree_error", numeric_cols, element_plot=True)
         
         if _plot_action_button("Create REE Spider Plot", key="create_ree_plot"):
             fig = plotter.create_ree_spider_plot(df, normalize_to, color_col, style_col, color_map, symbol_map)
             reference_values = CHONDRITE_VALUES if normalize_to == "chondrite" else PRIMITIVE_MANTLE_VALUES
-            fig = _apply_element_error_bars(fig, df, reference_values)
+            fig = _apply_element_error_bars(fig, df, reference_values, ree_error_settings)
             _record_plot(fig, "REE spider plot", "ree_plot")
     
     with col2:
         if 'ree_plot' in st.session_state:
-            st.plotly_chart(st.session_state.ree_plot, use_container_width=False)
+            st.plotly_chart(st.session_state.ree_plot, use_container_width=True, key="visual_ree_spider")
         else:
             st.info("Configure REE spider settings and click 'Create REE Spider Plot'")
     
@@ -663,18 +682,20 @@ with tab2:
             available_trace,
             default=available_trace[:10] if len(available_trace) > 10 else available_trace
         )
+        with st.expander("Error bars · optional", expanded=False):
+            multi_error_settings = _render_error_bar_controls("multi_error", numeric_cols, element_plot=True)
         
         if _plot_action_button("Create Multi-element Plot", key="create_multi_element_plot"):
             if selected_elements:
                 fig = plotter.create_multi_element_plot(df, selected_elements, color_col, style_col, color_map, symbol_map)
-                fig = _apply_element_error_bars(fig, df, PRIMITIVE_MANTLE_VALUES)
+                fig = _apply_element_error_bars(fig, df, PRIMITIVE_MANTLE_VALUES, multi_error_settings)
                 _record_plot(fig, "Multi-element plot", "multi_plot")
             else:
                 st.error("Please select at least one element")
     
     with col2:
         if 'multi_plot' in st.session_state:
-            st.plotly_chart(st.session_state.multi_plot, use_container_width=False)
+            st.plotly_chart(st.session_state.multi_plot, use_container_width=True, key="visual_multi_element")
         else:
             st.info("Configure multi-element settings and click 'Create Multi-element Plot'")
 
@@ -688,6 +709,8 @@ with tab3:
     
     with col1:
         st.write("**TAS Diagram Settings:**")
+        with st.expander("Error bars · optional", expanded=False):
+            tas_error_settings = _render_error_bar_controls("tas_error", numeric_cols)
         
         if all(col in df.columns for col in ['SiO2', 'Na2O', 'K2O']):
             st.success("✅ Required columns available: SiO2, Na2O, K2O")
@@ -696,14 +719,19 @@ with tab3:
                 fig = plotter.create_classification_plot(df, 'TAS', color_col, style_col, color_map, symbol_map)
                 tas_frame = df.copy()
                 tas_frame["Total_Alkali"] = pd.to_numeric(df["Na2O"], errors="coerce") + pd.to_numeric(df["K2O"], errors="coerce")
-                fig = _apply_error_bars(fig, "SiO2", "Total_Alkali", source_frame=tas_frame)
+                if "SiO2_err" in df.columns:
+                    tas_frame["SiO2_err"] = pd.to_numeric(df["SiO2_err"], errors="coerce")
+                alkali_errors = [column for column in ("Na2O_err", "K2O_err") if column in df.columns]
+                if alkali_errors:
+                    tas_frame["Total_Alkali_err"] = np.sqrt(sum(pd.to_numeric(df[column], errors="coerce").fillna(0) ** 2 for column in alkali_errors))
+                fig = _apply_error_bars(fig, "SiO2", "Total_Alkali", source_frame=tas_frame, settings=tas_error_settings)
                 _record_plot(fig, "TAS diagram", "tas_plot")
         else:
             st.error("❌ Required columns missing: SiO2, Na2O, K2O")
     
     with col2:
         if 'tas_plot' in st.session_state:
-            st.plotly_chart(st.session_state.tas_plot, use_container_width=False)
+            st.plotly_chart(st.session_state.tas_plot, use_container_width=True, key="visual_tas")
         else:
             st.info("Configure TAS diagram settings and click 'Create TAS Diagram'")
     
@@ -714,6 +742,8 @@ with tab3:
     
     with col1:
         st.write("**AFM Diagram Settings:**")
+        with st.expander("Error bars · optional", expanded=False):
+            afm_error_settings = _render_error_bar_controls("afm_error", numeric_cols)
         
         if all(col in df.columns for col in ['Na2O', 'K2O', 'FeO', 'MgO']):
             st.success("✅ Required columns available: Na2O, K2O, FeO, MgO")
@@ -727,14 +757,24 @@ with tab3:
                 total = alkali + iron + magnesium
                 afm_frame["Alkali_norm"] = alkali / total
                 afm_frame["FeO_norm"] = iron / total
-                fig = _apply_error_bars(fig, "FeO_norm", "Alkali_norm", source_frame=afm_frame)
+                if afm_error_settings["mode"] == "Use axis + suffix":
+                    suffix = afm_error_settings["suffix"]
+                    def uncertainty(oxide):
+                        column = f"{oxide}{suffix}"
+                        return pd.to_numeric(df[column], errors="coerce").fillna(0) if column in df else pd.Series(0.0, index=df.index)
+                    alkali_error = np.sqrt(uncertainty("Na2O") ** 2 + uncertainty("K2O") ** 2)
+                    iron_error, magnesium_error = uncertainty("FeO"), uncertainty("MgO")
+                    total_sq = total.pow(2).replace(0, np.nan)
+                    afm_frame["FeO_norm_err"] = np.sqrt((((total - iron) / total_sq) * iron_error) ** 2 + ((iron / total_sq) ** 2) * (alkali_error ** 2 + magnesium_error ** 2))
+                    afm_frame["Alkali_norm_err"] = np.sqrt((((total - alkali) / total_sq) * alkali_error) ** 2 + ((alkali / total_sq) ** 2) * (iron_error ** 2 + magnesium_error ** 2))
+                fig = _apply_error_bars(fig, "FeO_norm", "Alkali_norm", source_frame=afm_frame, settings=afm_error_settings)
                 _record_plot(fig, "AFM diagram", "afm_plot")
         else:
             st.error("❌ Required columns missing: Na2O, K2O, FeO, MgO")
     
     with col2:
         if 'afm_plot' in st.session_state:
-            st.plotly_chart(st.session_state.afm_plot, use_container_width=False)
+            st.plotly_chart(st.session_state.afm_plot, use_container_width=True, key="visual_afm")
         else:
             st.info("Configure AFM diagram settings and click 'Create AFM Diagram'")
 
@@ -761,6 +801,8 @@ with tab4:
         sample_col = st.selectbox("Sample column", df.columns, 
                                  index=df.columns.get_loc('Sample') if 'Sample' in df.columns else 0,
                                  key="pyro_sample")
+        with st.expander("Error bars · optional", expanded=False):
+            pyro_ree_error_settings = _render_error_bar_controls("pyro_ree_error", numeric_cols, element_plot=True)
         
         # Color coding
         
@@ -770,13 +812,14 @@ with tab4:
                     df, reference, sample_col, color_col, style_col=style_col,
                     color_map=color_map, symbol_map=symbol_map,
                 )
+                fig = _apply_element_error_bars(fig, df, None, pyro_ree_error_settings)
                 _record_plot(fig, "Pyrolite REE plot", "pyro_ree_plot")
             except Exception as e:
                 st.error(f"Error creating enhanced REE plot: {str(e)}")
     
     with col2:
         if 'pyro_ree_plot' in st.session_state:
-            st.plotly_chart(st.session_state.pyro_ree_plot, use_container_width=False)
+            st.plotly_chart(st.session_state.pyro_ree_plot, use_container_width=True, key="visual_pyro_ree")
         else:
             st.info("Configure enhanced REE settings and click 'Create Enhanced REE Plot'")
     
@@ -787,6 +830,8 @@ with tab4:
     
     with col1:
         st.write("**Enhanced TAS Settings:**")
+        with st.expander("Error bars · optional", expanded=False):
+            pyro_tas_error_settings = _render_error_bar_controls("pyro_tas_error", numeric_cols)
         
         if all(col in df.columns for col in ['SiO2', 'Na2O', 'K2O']):
             st.success("✅ Required columns available: SiO2, Na2O, K2O")
@@ -799,7 +844,12 @@ with tab4:
                     )
                     pyro_tas_frame = df.copy()
                     pyro_tas_frame["Total_Alkalis"] = pd.to_numeric(df["Na2O"], errors="coerce") + pd.to_numeric(df["K2O"], errors="coerce")
-                    fig = _apply_error_bars(fig, "SiO2", "Total_Alkalis", source_frame=pyro_tas_frame)
+                    if "SiO2_err" in df.columns:
+                        pyro_tas_frame["SiO2_err"] = pd.to_numeric(df["SiO2_err"], errors="coerce")
+                    alkali_errors = [column for column in ("Na2O_err", "K2O_err") if column in df.columns]
+                    if alkali_errors:
+                        pyro_tas_frame["Total_Alkalis_err"] = np.sqrt(sum(pd.to_numeric(df[column], errors="coerce").fillna(0) ** 2 for column in alkali_errors))
+                    fig = _apply_error_bars(fig, "SiO2", "Total_Alkalis", source_frame=pyro_tas_frame, settings=pyro_tas_error_settings)
                     _record_plot(fig, "Pyrolite TAS diagram", "pyro_tas_plot")
                 except Exception as e:
                     st.error(f"Error creating enhanced TAS diagram: {str(e)}")
@@ -808,7 +858,7 @@ with tab4:
     
     with col2:
         if 'pyro_tas_plot' in st.session_state:
-            st.plotly_chart(st.session_state.pyro_tas_plot, use_container_width=False)
+            st.plotly_chart(st.session_state.pyro_tas_plot, use_container_width=True, key="visual_pyro_tas")
         else:
             st.info("Configure enhanced TAS settings and click 'Create Enhanced TAS Diagram'")
     
@@ -928,7 +978,7 @@ with tab5:
     
     with col2:
         if 'epsilon_plot' in st.session_state:
-            st.plotly_chart(st.session_state.epsilon_plot, use_container_width=False)
+            st.plotly_chart(st.session_state.epsilon_plot, use_container_width=True, key="visual_epsilon")
         else:
             st.info("Configure epsilon plot settings and click 'Create Epsilon Plot'")
     
@@ -965,7 +1015,7 @@ with tab5:
     
     with col2:
         if 'custom_plot' in st.session_state:
-            st.plotly_chart(st.session_state.custom_plot, use_container_width=False)
+            st.plotly_chart(st.session_state.custom_plot, use_container_width=True, key="visual_custom_ratio")
         else:
             st.info("Configure custom ratio settings and click 'Create Custom Ratio Plot'")
 
@@ -1003,6 +1053,6 @@ if plot_registry:
     if st.session_state.get("visual_plot_gallery_selection") not in plot_names:
         st.session_state["visual_plot_gallery_selection"] = plot_names[0]
     selected_plot = st.selectbox("Select plot to view", plot_names, key="visual_plot_gallery_selection")
-    st.plotly_chart(plot_registry[selected_plot], use_container_width=False)
+    st.plotly_chart(plot_registry[selected_plot], use_container_width=True, key=f"visual_plot_gallery_{hashlib.sha1(selected_plot.encode()).hexdigest()[:12]}")
 else:
     st.info("No plots created yet. Create some plots using the tabs above!")

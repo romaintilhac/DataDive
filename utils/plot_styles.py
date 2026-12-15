@@ -16,14 +16,15 @@ def add_separate_encoding_legends(
     ternary=False,
 ):
     """Use separate Plotly legends for color and marker shape categories."""
-    if not color_col or not style_col or color_col not in data or style_col not in data:
+    has_color = bool(color_col) and color_col in data
+    has_style = bool(style_col) and style_col in data
+    if not has_color and not has_style:
         return figure
-
     colors = color_map or {}
     symbols = symbol_map or {}
-    color_values = data[color_col].dropna().unique().tolist()
-    style_values = data[style_col].dropna().unique().tolist()
-    if not color_values or not style_values:
+    color_values = data[color_col].dropna().unique().tolist() if has_color else []
+    style_values = data[style_col].dropna().unique().tolist() if has_style else []
+    if not color_values and not style_values:
         return figure
 
     for trace in figure.data:
@@ -46,6 +47,7 @@ def add_separate_encoding_legends(
         ))
 
     for value in style_values:
+        style_legend = "legend2" if has_color else "legend"
         trace_args = (
             {"a": [None], "b": [None], "c": [None]}
             if ternary else {"x": [None], "y": [None]}
@@ -54,17 +56,20 @@ def add_separate_encoding_legends(
             **trace_args,
             mode="markers",
             name=str(value),
-            legend="legend2",
+            legend=style_legend,
             showlegend=True,
             hoverinfo="skip",
             marker={"color": "#666666", "symbol": symbols.get(str(value), "circle"), "size": 10},
         ))
 
-    figure.update_layout(
-        legend={"title": {"text": f"Color · {color_col}"}, "x": 1.02, "y": 1.0},
-        legend2={"title": {"text": f"Style · {style_col}"}, "x": 1.02, "y": 0.45},
-        margin={"r": 180},
-    )
+    legends = {}
+    if has_color:
+        legends["legend"] = {"title": {"text": f"Color · {color_col}"}, "x": 0.99, "xanchor": "right", "y": 1.0, "bgcolor": "rgba(255,255,255,0.78)"}
+    elif has_style:
+        legends["legend"] = {"title": {"text": f"Style · {style_col}"}, "x": 0.99, "xanchor": "right", "y": 1.0, "bgcolor": "rgba(255,255,255,0.78)"}
+    if has_color and has_style:
+        legends["legend2"] = {"title": {"text": f"Style · {style_col}"}, "x": 0.99, "xanchor": "right", "y": 0.42, "bgcolor": "rgba(255,255,255,0.78)"}
+    figure.update_layout(**legends, margin={"r": 24, "l": 65, "t": 65, "b": 60})
     return figure
 
 
@@ -87,19 +92,8 @@ def render_plot_style_controls(key_prefix="plot_style"):
     """Render shared styling controls for Plotly outputs."""
     with st.container(border=True):
         st.subheader("Plot styling")
-        st.caption("Changes are applied automatically to all saved plots.")
-        font_col, size_col, title_size_col = st.columns(3)
-        font = font_col.selectbox(
-            "Font", ["Arial", "Helvetica", "Georgia", "Times New Roman", "Courier New", "Verdana"],
-            key=f"{key_prefix}_font",
-        )
-        font_size = size_col.slider("Font size", 8, 24, 13, key=f"{key_prefix}_font_size")
-        title_size = title_size_col.slider("Title size", 10, 32, 18, key=f"{key_prefix}_title_size")
-        aspect_ratio = st.slider(
-            "Aspect ratio (width ÷ height)", 0.5, 2.5, 1.5, 0.1,
-            key=f"{key_prefix}_aspect_ratio",
-            help="Adjust the plot canvas proportions. Wider values produce a shorter plot.",
-        )
+        st.caption("Changes apply automatically to every plot in this session.")
+        st.markdown("**Axes and grid**")
         frame_col, major_col, minor_col = st.columns(3)
         show_frame = frame_col.checkbox("Show plot box", value=True, key=f"{key_prefix}_frame")
         show_major_grid = major_col.checkbox("Major gridlines", value=True, key=f"{key_prefix}_major_grid")
@@ -112,6 +106,20 @@ def render_plot_style_controls(key_prefix="plot_style"):
         major_tick_width = tick_size_cols[1].slider("Major tick width", 0, 5, 1, key=f"{key_prefix}_major_tick_width")
         minor_tick_length = tick_size_cols[2].slider("Minor tick length", 0, 15, 3, key=f"{key_prefix}_minor_tick_length")
         minor_tick_width = tick_size_cols[3].slider("Minor tick width", 0, 4, 1, key=f"{key_prefix}_minor_tick_width")
+        st.markdown("**Canvas and text**")
+        aspect_ratio = st.slider(
+            "Aspect ratio (width ÷ height)", 0.5, 2.5, 1.5, 0.1,
+            key=f"{key_prefix}_aspect_ratio",
+            help="Adjust the plot canvas proportions. Wider values produce a shorter plot.",
+        )
+        font_col, size_col, title_size_col = st.columns(3)
+        font = font_col.selectbox(
+            "Font", ["Arial", "Helvetica", "Georgia", "Times New Roman", "Courier New", "Verdana"],
+            key=f"{key_prefix}_font",
+        )
+        font_size = size_col.slider("Font size", 8, 24, 13, key=f"{key_prefix}_font_size")
+        title_size = title_size_col.slider("Title size", 10, 32, 18, key=f"{key_prefix}_title_size")
+        st.markdown("**Markers and lines**")
         edge_col, edge_width_col, marker_size_col, line_width_col = st.columns(4)
         marker_edge = edge_col.color_picker("Marker edge color", "#333333", key=f"{key_prefix}_marker_edge")
         marker_edge_width = edge_width_col.slider("Marker edge width", 0, 4, 1, key=f"{key_prefix}_marker_edge_width")
@@ -147,6 +155,7 @@ def apply_plot_style(figure, style):
     if not style or not hasattr(figure, "update_layout"):
         return figure
     axis_style = {
+        "layer": "below traces",
         "showline": style["show_frame"],
         "mirror": style["show_frame"],
         "linecolor": "#444444",
@@ -157,11 +166,11 @@ def apply_plot_style(figure, style):
             "showgrid": style["show_minor_grid"],
             "gridcolor": "#ECEFF2",
             "griddash": "dot",
-            "ticks": "outside" if style["show_minor_ticks"] else "",
+            "ticks": "inside" if style["show_minor_ticks"] else "",
             "ticklen": style["minor_tick_length"],
             "tickwidth": style["minor_tick_width"],
         },
-        "ticks": "outside" if style["show_major_ticks"] else "",
+        "ticks": "inside" if style["show_major_ticks"] else "",
         "ticklen": style["major_tick_length"],
         "tickwidth": style["major_tick_width"],
     }
@@ -175,7 +184,7 @@ def apply_plot_style(figure, style):
     )
     if any(getattr(trace, "type", None) == "scatterternary" for trace in figure.data):
         ternary_tick_style = {
-            "ticks": "outside" if style["show_major_ticks"] else "",
+            "ticks": "inside" if style["show_major_ticks"] else "",
             "ticklen": style["major_tick_length"],
             "tickwidth": style["major_tick_width"],
         }

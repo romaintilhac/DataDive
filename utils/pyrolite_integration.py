@@ -93,6 +93,7 @@ class PyroliteAnalyzer:
         
         # Normalize REE elements
         df_norm = self.normalize_to_reference(df, reference)
+        df_norm["_datadive_row_position"] = np.arange(len(df_norm))
         
         # REE elements in order
         ree_elements = REE()
@@ -104,6 +105,14 @@ class PyroliteAnalyzer:
         
         if not available_cols:
             raise ValueError("No REE data available for spider plot")
+
+        reference_composition = get_reference_composition(reference).comp
+        reference_values = reference_composition.iloc[0] if isinstance(reference_composition, pd.DataFrame) else pd.Series(reference_composition)
+        normalization_values = {
+            element: float(reference_values[element])
+            for element in REE()
+            if element in reference_values.index and pd.notna(reference_values[element]) and float(reference_values[element]) != 0
+        }
         
         fig = go.Figure()
         
@@ -118,6 +127,7 @@ class PyroliteAnalyzer:
                 group_data = df_norm[df_norm[color_col] == group]
                 
                 for idx, row in group_data.iterrows():
+                    row_position = int(row["_datadive_row_position"])
                     y_values = [row[col] for col in available_cols if pd.notna(row[col])]
                     x_values = [col.replace(f'_{norm_suffix}', '') for col in available_cols if pd.notna(row[col])]
                     
@@ -133,12 +143,14 @@ class PyroliteAnalyzer:
                                 color=color_map.get(str(group), colors[i % len(colors)]),
                                 symbol=symbol_map.get(str(row[style_col]), "circle") if style_col else "circle",
                             ),
+                            customdata=[[row_position]] * len(y_values),
                             showlegend=(idx == group_data.index[0])
                         ))
         else:
             colors = px.colors.qualitative.Set1
             symbol_map = symbol_map or {}
             for idx, row in df_norm.iterrows():
+                row_position = int(row["_datadive_row_position"])
                 y_values = [row[col] for col in available_cols if pd.notna(row[col])]
                 x_values = [col.replace(f'_{norm_suffix}', '') for col in available_cols if pd.notna(row[col])]
                 
@@ -149,7 +161,8 @@ class PyroliteAnalyzer:
                         mode='lines+markers',
                         name=row[sample_col],
                         line=dict(color=colors[idx % len(colors)]),
-                        marker=dict(size=6)
+                        marker=dict(size=6),
+                        customdata=[[row_position]] * len(y_values),
                     ))
         
         fig.update_layout(
@@ -159,6 +172,7 @@ class PyroliteAnalyzer:
             yaxis_type='log',
             template='plotly_white',
             showlegend=True,
+            meta={"datadive_normalization_values": normalization_values},
             height=600
         )
         

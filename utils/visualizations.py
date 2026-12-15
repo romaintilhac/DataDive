@@ -167,7 +167,8 @@ class GeochemicalPlotter:
                     mode='lines+markers',
                     name=group_name,
                     line=dict(color=line_color),
-                    marker=dict(color=line_color, size=6, symbol=marker_symbol)
+                    marker=dict(color=line_color, size=6, symbol=marker_symbol),
+                    showlegend=False,
                 ))
         
         fig.update_layout(
@@ -241,7 +242,8 @@ class GeochemicalPlotter:
                     mode='lines+markers',
                     name=group_name,
                     line=dict(color=line_color),
-                    marker=dict(color=line_color, size=6, symbol=marker_symbol)
+                    marker=dict(color=line_color, size=6, symbol=marker_symbol),
+                    showlegend=False,
                 ))
         
         fig.update_layout(
