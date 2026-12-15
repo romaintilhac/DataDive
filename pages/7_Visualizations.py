@@ -617,7 +617,7 @@ with tab1:
     
     with col2:
         if 'current_plot' in st.session_state:
-            st.plotly_chart(st.session_state.current_plot, use_container_width=True)
+            st.plotly_chart(st.session_state.current_plot, use_container_width=False)
         else:
             st.info("Configure plot settings and click 'Create Scatter Plot'")
     
@@ -642,7 +642,7 @@ with tab2:
     
     with col2:
         if 'ree_plot' in st.session_state:
-            st.plotly_chart(st.session_state.ree_plot, use_container_width=True)
+            st.plotly_chart(st.session_state.ree_plot, use_container_width=False)
         else:
             st.info("Configure REE spider settings and click 'Create REE Spider Plot'")
     
@@ -674,7 +674,7 @@ with tab2:
     
     with col2:
         if 'multi_plot' in st.session_state:
-            st.plotly_chart(st.session_state.multi_plot, use_container_width=True)
+            st.plotly_chart(st.session_state.multi_plot, use_container_width=False)
         else:
             st.info("Configure multi-element settings and click 'Create Multi-element Plot'")
 
@@ -703,7 +703,7 @@ with tab3:
     
     with col2:
         if 'tas_plot' in st.session_state:
-            st.plotly_chart(st.session_state.tas_plot, use_container_width=True)
+            st.plotly_chart(st.session_state.tas_plot, use_container_width=False)
         else:
             st.info("Configure TAS diagram settings and click 'Create TAS Diagram'")
     
@@ -734,7 +734,7 @@ with tab3:
     
     with col2:
         if 'afm_plot' in st.session_state:
-            st.plotly_chart(st.session_state.afm_plot, use_container_width=True)
+            st.plotly_chart(st.session_state.afm_plot, use_container_width=False)
         else:
             st.info("Configure AFM diagram settings and click 'Create AFM Diagram'")
 
@@ -776,7 +776,7 @@ with tab4:
     
     with col2:
         if 'pyro_ree_plot' in st.session_state:
-            st.plotly_chart(st.session_state.pyro_ree_plot, use_container_width=True)
+            st.plotly_chart(st.session_state.pyro_ree_plot, use_container_width=False)
         else:
             st.info("Configure enhanced REE settings and click 'Create Enhanced REE Plot'")
     
@@ -808,7 +808,7 @@ with tab4:
     
     with col2:
         if 'pyro_tas_plot' in st.session_state:
-            st.plotly_chart(st.session_state.pyro_tas_plot, use_container_width=True)
+            st.plotly_chart(st.session_state.pyro_tas_plot, use_container_width=False)
         else:
             st.info("Configure enhanced TAS settings and click 'Create Enhanced TAS Diagram'")
     
@@ -928,7 +928,7 @@ with tab5:
     
     with col2:
         if 'epsilon_plot' in st.session_state:
-            st.plotly_chart(st.session_state.epsilon_plot, use_container_width=True)
+            st.plotly_chart(st.session_state.epsilon_plot, use_container_width=False)
         else:
             st.info("Configure epsilon plot settings and click 'Create Epsilon Plot'")
     
@@ -965,7 +965,7 @@ with tab5:
     
     with col2:
         if 'custom_plot' in st.session_state:
-            st.plotly_chart(st.session_state.custom_plot, use_container_width=True)
+            st.plotly_chart(st.session_state.custom_plot, use_container_width=False)
         else:
             st.info("Configure custom ratio settings and click 'Create Custom Ratio Plot'")
 
@@ -1003,6 +1003,6 @@ if plot_registry:
     if st.session_state.get("visual_plot_gallery_selection") not in plot_names:
         st.session_state["visual_plot_gallery_selection"] = plot_names[0]
     selected_plot = st.selectbox("Select plot to view", plot_names, key="visual_plot_gallery_selection")
-    st.plotly_chart(plot_registry[selected_plot], use_container_width=True)
+    st.plotly_chart(plot_registry[selected_plot], use_container_width=False)
 else:
     st.info("No plots created yet. Create some plots using the tabs above!")

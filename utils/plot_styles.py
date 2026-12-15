@@ -168,8 +168,8 @@ def apply_plot_style(figure, style):
     figure.update_layout(
         font={"family": style["font"], "size": style["font_size"]},
         title={"font": {"size": style["title_size"]}},
-        width=900,
-        height=round(900 / style["aspect_ratio"]),
+        width=720,
+        height=round(720 / style["aspect_ratio"]),
         xaxis=axis_style,
         yaxis=axis_style,
     )
