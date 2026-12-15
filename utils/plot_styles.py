@@ -273,6 +273,12 @@ def apply_plot_style(figure, style):
             "caxis": ternary_tick_style,
         })
     for trace in figure.data:
+        trace_meta = trace.meta if isinstance(trace.meta, dict) else {}
+        if trace_meta.get("_datadive_ternary_error_trace"):
+            trace.line.width = style["error_thickness"]
+            if trace.marker is not None:
+                trace.marker.update(color=style["error_color"], size=max(1, style["error_cap"] * 1.5))
+            continue
         if getattr(trace, "type", None) in {"scatter", "scatterternary"} and getattr(trace, "marker", None) is not None:
             trace.marker.update(
                 size=style["marker_size"],
