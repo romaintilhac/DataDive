@@ -341,6 +341,8 @@ def _plot_action_button(label, *, key):
 
 
 plot_style = render_plot_style_controls()
+for _plot_name, _figure in list(plot_registry.items()):
+    plot_registry[_plot_name] = apply_plot_style(_figure, plot_style)
 
 
 def _apply_error_bars(figure, x_axis, y_axis, source_frame=None):
@@ -406,6 +408,13 @@ def _apply_error_bars(figure, x_axis, y_axis, source_frame=None):
             return spec
 
         x_spec, y_spec = error_spec(x_error), error_spec(y_error)
+        trace_meta = trace.meta if isinstance(trace.meta, dict) else {}
+        error_arrays = dict(trace_meta.get("_datadive_error_arrays", {}))
+        if x_spec:
+            error_arrays["x"] = list(x_spec["array"])
+        if y_spec:
+            error_arrays["y"] = list(y_spec["array"])
+        trace.meta = {**trace_meta, "_datadive_error_arrays": error_arrays}
         if x_spec:
             trace.error_x = x_spec
         if y_spec:
@@ -452,6 +461,10 @@ def _apply_element_error_bars(figure, source_frame, normalization_values):
             spec.update(symmetric=False, arrayminus=np.zeros(len(errors)))
         elif plot_style["error_direction"] == "Negative only":
             spec.update(symmetric=False, array=np.zeros(len(errors)), arrayminus=np.asarray(errors, dtype=float))
+        trace_meta = trace.meta if isinstance(trace.meta, dict) else {}
+        error_arrays = dict(trace_meta.get("_datadive_error_arrays", {}))
+        error_arrays["y"] = list(errors)
+        trace.meta = {**trace_meta, "_datadive_error_arrays": error_arrays}
         trace.error_y = spec
         applied += 1
     if not applied:

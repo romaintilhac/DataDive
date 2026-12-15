@@ -87,6 +87,7 @@ def render_plot_style_controls(key_prefix="plot_style"):
     """Render shared styling controls for Plotly outputs."""
     with st.container(border=True):
         st.subheader("Plot styling")
+        st.caption("Changes are applied automatically to all saved plots.")
         font_col, size_col, title_size_col = st.columns(3)
         font = font_col.selectbox(
             "Font", ["Arial", "Helvetica", "Georgia", "Times New Roman", "Courier New", "Verdana"],
@@ -94,6 +95,11 @@ def render_plot_style_controls(key_prefix="plot_style"):
         )
         font_size = size_col.slider("Font size", 8, 24, 13, key=f"{key_prefix}_font_size")
         title_size = title_size_col.slider("Title size", 10, 32, 18, key=f"{key_prefix}_title_size")
+        aspect_ratio = st.slider(
+            "Aspect ratio (width ÷ height)", 0.5, 2.5, 1.5, 0.1,
+            key=f"{key_prefix}_aspect_ratio",
+            help="Adjust the plot canvas proportions. Wider values produce a shorter plot.",
+        )
         frame_col, major_col, minor_col = st.columns(3)
         show_frame = frame_col.checkbox("Show plot box", value=True, key=f"{key_prefix}_frame")
         show_major_grid = major_col.checkbox("Major gridlines", value=True, key=f"{key_prefix}_major_grid")
@@ -114,6 +120,7 @@ def render_plot_style_controls(key_prefix="plot_style"):
         )
     return {
         "font": font, "font_size": font_size, "title_size": title_size,
+        "aspect_ratio": aspect_ratio,
         "show_frame": show_frame, "show_major_grid": show_major_grid,
         "show_minor_grid": show_minor_grid, "marker_edge": marker_edge,
         "marker_edge_width": marker_edge_width, "marker_size": marker_size,
@@ -140,6 +147,8 @@ def apply_plot_style(figure, style):
     figure.update_layout(
         font={"family": style["font"], "size": style["font_size"]},
         title={"font": {"size": style["title_size"]}},
+        width=900,
+        height=round(900 / style["aspect_ratio"]),
         xaxis=axis_style,
         yaxis=axis_style,
     )
@@ -151,4 +160,23 @@ def apply_plot_style(figure, style):
             )
         if getattr(trace, "type", None) == "scatter":
             trace.line.width = style["line_width"]
+        meta = trace.meta if isinstance(trace.meta, dict) else {}
+        for axis in ("x", "y"):
+            error = getattr(trace, f"error_{axis}", None)
+            magnitudes = meta.get("_datadive_error_arrays", {}).get(axis)
+            if error is None:
+                continue
+            error.update(
+                color=style["error_color"],
+                thickness=style["error_thickness"],
+                width=style["error_cap"],
+            )
+            if magnitudes is not None:
+                magnitudes = list(magnitudes)
+                if style["error_direction"] == "Positive only":
+                    error.update(array=magnitudes, arrayminus=[0] * len(magnitudes), symmetric=False)
+                elif style["error_direction"] == "Negative only":
+                    error.update(array=[0] * len(magnitudes), arrayminus=magnitudes, symmetric=False)
+                else:
+                    error.update(array=magnitudes, arrayminus=None, symmetric=True)
     return figure

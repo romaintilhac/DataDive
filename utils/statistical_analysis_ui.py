@@ -105,6 +105,8 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         st.session_state["current_plot"] = figure
 
     plot_style = render_plot_style_controls()
+    for plot_name, figure in list(plot_registry.items()):
+        plot_registry[plot_name] = apply_plot_style(figure, plot_style)
 
     # Get numeric and categorical columns
     numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
