@@ -4,6 +4,9 @@ import plotly.graph_objects as go
 import pandas as pd
 import streamlit as st
 
+PLOT_CANVAS_WIDTH = 680
+DEFAULT_PLOT_AREA_RATIO = 1.5
+
 
 def add_separate_encoding_legends(
     figure,
@@ -123,12 +126,7 @@ def render_plot_style_controls(key_prefix="plot_style"):
         major_tick_width = tick_size_cols[1].slider("Major tick width", 0, 5, 1, key=f"{key_prefix}_major_tick_width")
         minor_tick_length = tick_size_cols[2].slider("Minor tick length", 0, 15, 3, key=f"{key_prefix}_minor_tick_length")
         minor_tick_width = tick_size_cols[3].slider("Minor tick width", 0, 4, 1, key=f"{key_prefix}_minor_tick_width")
-        st.markdown("**Canvas and text**")
-        aspect_ratio = st.slider(
-            "Plot area ratio (width ÷ height)", 0.5, 2.5, 1.5, 0.1,
-            key=f"{key_prefix}_aspect_ratio",
-            help="1:1 makes the framed plotting area square; the chart reserves extra room for titles, labels, and legends.",
-        )
+        st.markdown("**Text**")
         font_col, size_col, title_size_col = st.columns(3)
         font = font_col.selectbox(
             "Font", ["Arial", "Helvetica", "Georgia", "Times New Roman", "Courier New", "Verdana"],
@@ -153,7 +151,6 @@ def render_plot_style_controls(key_prefix="plot_style"):
         )
     return {
         "font": font, "font_size": font_size, "title_size": title_size,
-        "aspect_ratio": aspect_ratio,
         "show_frame": show_frame, "show_major_grid": show_major_grid,
         "show_minor_grid": show_minor_grid,
         "show_major_ticks": show_major_ticks, "show_minor_ticks": show_minor_ticks,
@@ -165,6 +162,40 @@ def render_plot_style_controls(key_prefix="plot_style"):
         "error_thickness": error_thickness, "error_cap": error_cap,
         "error_direction": error_direction,
     }
+
+
+def apply_plot_area_ratio(figure, aspect_ratio):
+    """Set the framed plotting area to the requested width-to-height ratio."""
+    if not hasattr(figure, "update_layout"):
+        return figure
+    meta = figure.layout.meta if isinstance(figure.layout.meta, dict) else {}
+    left = getattr(figure.layout.margin, "l", None) or 65
+    right = getattr(figure.layout.margin, "r", None) or 25
+    top = getattr(figure.layout.margin, "t", None) or 65
+    bottom = getattr(figure.layout.margin, "b", None) or 60
+    plot_width = PLOT_CANVAS_WIDTH - left - right
+    plot_height = round(plot_width / float(aspect_ratio))
+    figure.update_layout(
+        width=PLOT_CANVAS_WIDTH,
+        height=plot_height + top + bottom,
+        meta={**meta, "datadive_plot_area_ratio": float(aspect_ratio)},
+    )
+    return figure
+
+
+def render_plot_area_ratio(figure, key_prefix):
+    """Place an auto-applying aspect-ratio control directly above one plot."""
+    meta = figure.layout.meta if isinstance(figure.layout.meta, dict) else {}
+    current_ratio = float(meta.get("datadive_plot_area_ratio", DEFAULT_PLOT_AREA_RATIO))
+    key = f"{key_prefix}_plot_area_ratio"
+    if key not in st.session_state:
+        st.session_state[key] = current_ratio
+    ratio = st.slider(
+        "Plot area ratio (width ÷ height)", 0.5, 2.5, step=0.1, key=key,
+        help="1:1 makes the framed plotting area square. The plot updates as you move the slider.",
+    )
+    apply_plot_area_ratio(figure, ratio)
+    return figure
 
 
 def apply_plot_style(figure, style):
@@ -218,12 +249,13 @@ def apply_plot_style(figure, style):
         )
     layout_meta = {**layout_meta, "datadive_legend_bottom_margin": bottom_margin}
     left_margin, right_margin, top_margin = 65, 25, 65
-    plot_width = 680 - left_margin - right_margin
-    plot_height = round(plot_width / style["aspect_ratio"])
+    meta_ratio = float(layout_meta.get("datadive_plot_area_ratio", DEFAULT_PLOT_AREA_RATIO))
+    plot_width = PLOT_CANVAS_WIDTH - left_margin - right_margin
+    plot_height = round(plot_width / meta_ratio)
     figure.update_layout(
         font={"family": style["font"], "size": style["font_size"]},
         title={"font": {"size": style["title_size"]}},
-        width=680,
+        width=PLOT_CANVAS_WIDTH,
         height=plot_height + top_margin + bottom_margin,
         margin={"l": left_margin, "r": right_margin, "t": top_margin, "b": bottom_margin},
         xaxis=axis_style,
@@ -267,4 +299,4 @@ def apply_plot_style(figure, style):
                     error.update(array=[0] * len(magnitudes), arrayminus=magnitudes, symmetric=False)
                 else:
                     error.update(array=magnitudes, arrayminus=None, symmetric=True)
-    return figure
+    return apply_plot_area_ratio(figure, meta_ratio)

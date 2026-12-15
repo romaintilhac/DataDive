@@ -16,6 +16,7 @@ from utils.plot_styles import (
     add_separate_encoding_legends,
     apply_plot_style,
     render_plot_style_controls,
+    render_plot_area_ratio,
     sanitize_plot_dataframe,
 )
 from utils.dataset_registry import ensure_dataset_registry, activate_main_dataset
@@ -634,6 +635,7 @@ with tab1:
     
     with col2:
         if 'current_plot' in st.session_state:
+            st.session_state.current_plot = render_plot_area_ratio(st.session_state.current_plot, "visual_current")
             st.plotly_chart(st.session_state.current_plot, use_container_width=False, key="visual_current_scatter")
         else:
             st.info("Configure plot settings and click 'Create Scatter Plot'")
@@ -661,6 +663,7 @@ with tab2:
     
     with col2:
         if 'ree_plot' in st.session_state:
+            st.session_state.ree_plot = render_plot_area_ratio(st.session_state.ree_plot, "visual_ree")
             st.plotly_chart(st.session_state.ree_plot, use_container_width=False, key="visual_ree_spider")
         else:
             st.info("Configure REE spider settings and click 'Create REE Spider Plot'")
@@ -695,6 +698,7 @@ with tab2:
     
     with col2:
         if 'multi_plot' in st.session_state:
+            st.session_state.multi_plot = render_plot_area_ratio(st.session_state.multi_plot, "visual_multi_element")
             st.plotly_chart(st.session_state.multi_plot, use_container_width=False, key="visual_multi_element")
         else:
             st.info("Configure multi-element settings and click 'Create Multi-element Plot'")
@@ -731,6 +735,7 @@ with tab3:
     
     with col2:
         if 'tas_plot' in st.session_state:
+            st.session_state.tas_plot = render_plot_area_ratio(st.session_state.tas_plot, "visual_tas")
             st.plotly_chart(st.session_state.tas_plot, use_container_width=False, key="visual_tas")
         else:
             st.info("Configure TAS diagram settings and click 'Create TAS Diagram'")
@@ -774,6 +779,7 @@ with tab3:
     
     with col2:
         if 'afm_plot' in st.session_state:
+            st.session_state.afm_plot = render_plot_area_ratio(st.session_state.afm_plot, "visual_afm")
             st.plotly_chart(st.session_state.afm_plot, use_container_width=False, key="visual_afm")
         else:
             st.info("Configure AFM diagram settings and click 'Create AFM Diagram'")
@@ -819,6 +825,7 @@ with tab4:
     
     with col2:
         if 'pyro_ree_plot' in st.session_state:
+            st.session_state.pyro_ree_plot = render_plot_area_ratio(st.session_state.pyro_ree_plot, "visual_pyro_ree")
             st.plotly_chart(st.session_state.pyro_ree_plot, use_container_width=False, key="visual_pyro_ree")
         else:
             st.info("Configure enhanced REE settings and click 'Create Enhanced REE Plot'")
@@ -858,6 +865,7 @@ with tab4:
     
     with col2:
         if 'pyro_tas_plot' in st.session_state:
+            st.session_state.pyro_tas_plot = render_plot_area_ratio(st.session_state.pyro_tas_plot, "visual_pyro_tas")
             st.plotly_chart(st.session_state.pyro_tas_plot, use_container_width=False, key="visual_pyro_tas")
         else:
             st.info("Configure enhanced TAS settings and click 'Create Enhanced TAS Diagram'")
@@ -978,6 +986,7 @@ with tab5:
     
     with col2:
         if 'epsilon_plot' in st.session_state:
+            st.session_state.epsilon_plot = render_plot_area_ratio(st.session_state.epsilon_plot, "visual_epsilon")
             st.plotly_chart(st.session_state.epsilon_plot, use_container_width=False, key="visual_epsilon")
         else:
             st.info("Configure epsilon plot settings and click 'Create Epsilon Plot'")
@@ -1015,6 +1024,7 @@ with tab5:
     
     with col2:
         if 'custom_plot' in st.session_state:
+            st.session_state.custom_plot = render_plot_area_ratio(st.session_state.custom_plot, "visual_custom_ratio")
             st.plotly_chart(st.session_state.custom_plot, use_container_width=False, key="visual_custom_ratio")
         else:
             st.info("Configure custom ratio settings and click 'Create Custom Ratio Plot'")
