@@ -1,5 +1,5 @@
 import streamlit as st
-from utils.navigation import render_sidebar_navigation
+from utils.navigation import render_page_intro, render_sidebar_navigation
 
 render_sidebar_navigation()
 
@@ -7,6 +7,7 @@ from utils.dataset_registry import ensure_dataset_registry, activate_main_datase
 from utils.statistical_analysis_ui import render_statistical_analysis
 
 st.title("8. Statistical analysis")
+render_page_intro("Choose a dataset from the library to explore summary statistics, correlations, group comparisons, and multivariate patterns.")
 
 library = ensure_dataset_registry()
 names = list(library)

@@ -1,5 +1,5 @@
 import streamlit as st
-from utils.navigation import render_sidebar_navigation
+from utils.navigation import render_page_intro, render_sidebar_navigation
 
 render_sidebar_navigation()
 import pandas as pd
@@ -20,8 +20,8 @@ online_sources = {
 # query construction and licensing; files downloaded from them are brought into
 # the same analysis workspace with source provenance attached.
 st.title("2. Online search")
+render_page_intro("Search linked geochemistry databases or retrieve GEOROC measurements directly. Save results as a named raw dataset in the shared library.")
 st.warning("Under development: online database search and direct GEOROC API access are experimental. Availability and coverage may be limited.")
-st.caption("Search a database below or retrieve GEOROC measurements directly. Save retrieved records as a named raw dataset in the shared library.")
 
 source_columns = st.columns(4)
 for (source_name, (source_url, source_help)), source_column in zip(online_sources.items(), source_columns):

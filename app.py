@@ -19,11 +19,9 @@ navigation = st.navigation(
             st.Page("pages/7_Visualizations.py", title="7. Visualizations", icon="📊"),
             st.Page("pages/8_Statistical_Analysis.py", title="8. Statistical analysis", icon="📈"),
         ],
-        "Teaching": [
-            st.Page("pages/9_Teaching_Example.py", title="Teaching example", icon="🎓"),
-        ],
         "Documentation": [
             st.Page("pages/10_User_Guide.py", title="User guide", icon="📘"),
+            st.Page("pages/9_Teaching_Example.py", title="Teaching example", icon="🎓"),
         ],
     },
     position="hidden",

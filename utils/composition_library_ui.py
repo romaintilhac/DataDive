@@ -7,10 +7,17 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from streamlit.components.v1 import declare_component
 
 from m3g import CompositionDatabase, DatabaseManager, DatabaseUpdater
 from utils.dataset_registry import register_dataset
 from utils.dataset_registry import ensure_dataset_registry
+from utils.navigation import render_page_intro
+
+_role_chips = declare_component(
+    "datadive_m3g_mapping_role_chips",
+    path=str(Path(__file__).parent / "dataset_role_chips_component"),
+)
 
 
 LOCAL_BUILTIN_NAME = "DataDive_Built_In"
@@ -63,7 +70,8 @@ def _use_database(database, label, dataset_name=None):
 
 def render_composition_library():
     manager = DatabaseManager()
-    st.caption(
+    st.subheader("M3G database")
+    render_page_intro(
         "Browse M3G references, add a reference dataset to your workspace, or manage the local libraries used by this installation."
     )
 
@@ -129,7 +137,7 @@ def render_composition_library():
         except Exception as exc:
             st.error(f"Could not open database: {exc}")
 
-    st.subheader("Manage M3G libraries")
+    st.markdown("#### Create and maintain local M3G libraries")
     if bundled is not None:
         st.caption("The shipped original is read-only. These controls create local or personal copies; database updates are validated and backed up.")
         built_in_col, personal_col, default_col = st.columns(3)
@@ -210,9 +218,6 @@ def render_composition_library():
 
     try:
         file_token = source_signature[:12]
-        st.markdown("#### 1. Map identifiers and metadata")
-        st.write(f"Incoming reference preview · {len(source)} rows, {len(source.columns)} columns · {source_dataset_name}")
-        st.dataframe(source.head(8), use_container_width=True, hide_index=True)
         columns = list(source.columns)
         if not columns:
             st.error("The selected dataset has no columns.")
@@ -220,172 +225,175 @@ def render_composition_library():
             return
 
         metadata_fields = list(bundled.metadata_columns) if bundled is not None else ["lithology", "source"]
-        st.markdown("**Map incoming columns to the shipped M3G fields**")
-        st.caption("Choose a source column for each field. Select None when a field is absent; name and reference are required, while an absent type defaults to bulk.")
-        metadata_candidates = list(columns)
+        def normalized(value):
+            return "".join(character.casefold() for character in str(value) if character.isalnum())
 
-        def choose_source(field, options, guesses):
-            guess = next((name for name in options if name.casefold() in {item.casefold() for item in guesses}), None)
-            choices = ["None"] + options
-            default_index = choices.index(guess) if guess else 0
-            return st.selectbox(field, choices, index=default_index, key=f"m3g_field_map_{file_token}_{field}")
+        def choose_source(label, guesses, allow_fixed=False, default=None):
+            guess = default or next(
+                (column for column in columns if normalized(column) in {normalized(item) for item in guesses}),
+                None,
+            )
+            choices = ["None", *columns]
+            if allow_fixed:
+                choices.append("Use a fixed value")
+            return st.selectbox(
+                label, choices, index=choices.index(guess) if guess in choices else 0,
+                key=f"m3g_field_map_{file_token}_{normalized(label)}",
+            )
 
-        name_source = choose_source(
-            "Name", columns, ["name", "Sample", "sample", "Sample_ID", "SampleID"]
-        )
-        reference_guess = next((name for name in columns if name.casefold() in {"reference", "publication", "citation", "doi"}), None)
-        reference_options = ["None"] + columns + ["Fixed value"]
-        reference_source = st.selectbox(
-            "Reference", reference_options,
-            index=reference_options.index(reference_guess) if reference_guess else 0,
-            key=f"m3g_field_map_{file_token}_reference",
-        )
-        if reference_source == "Fixed value":
+        st.caption(f"**{source_dataset_name}** · {len(source):,} rows × {len(columns):,} columns")
+        with st.expander("Preview selected dataset", expanded=False):
+            st.dataframe(source.head(8), use_container_width=True, hide_index=True)
+
+        st.markdown("#### Map M3G identifiers")
+        name_col, reference_col, type_col = st.columns(3)
+        with name_col:
+            name_source = choose_source("Record name", ["name", "Sample", "sample", "Sample_ID", "SampleID"])
+        with reference_col:
+            reference_source = choose_source("Reference", ["reference", "publication", "citation", "doi"], allow_fixed=True)
+        fixed_reference = ""
+        if reference_source == "Use a fixed value":
             fixed_reference = st.text_input(
-                "Reference to attach to these records",
-                value=source_dataset_name,
+                "Reference value", value=source_dataset_name,
                 key=f"m3g_fixed_reference_{file_token}",
             )
-            source = source.copy()
-            source["__DataDive_reference_value"] = fixed_reference
-            columns = list(source.columns)
-            reference_source = "__DataDive_reference_value"
-        type_choices = ["None", *columns, "Fixed value: bulk", "Fixed value: mineral", "Fixed value: melt", "Fixed value: fluid", "Fixed value: other"]
-        guessed_type = next((col for col in columns if col.casefold() in {"type", "material", "material type"}), None)
-        default_type = guessed_type if guessed_type else "Fixed value: bulk"
-        type_choice = st.selectbox(
-            "Material type (M3G field: type)", type_choices,
-            index=type_choices.index(default_type), key=f"m3g_field_map_{file_token}_type",
+        with type_col:
+            fixed_type_values = [f"Fixed value: {kind}" for kind in ("bulk", "mineral", "melt", "fluid", "other")]
+            guessed_type = next((c for c in columns if normalized(c) in {"type", "material", "materialtype"}), None)
+            type_options = ["None", *columns, *fixed_type_values]
+            type_choice = st.selectbox(
+                "Material type (optional)", type_options,
+                index=type_options.index(guessed_type or "Fixed value: bulk"),
+                key=f"m3g_field_map_{file_token}_materialtype",
+            )
+        type_source = type_choice if type_choice in columns else None
+        fixed_type_value = type_choice.split(": ", 1)[1] if type_choice in fixed_type_values else "bulk"
+        if reference_source == "Use a fixed value":
+            st.caption("All imported records will use the reference value entered above.")
+
+        used_sources = {
+            value for value in (name_source, reference_source, type_source)
+            if value not in (None, "None", "Use a fixed value")
+        }
+        metadata_mapping = {}
+        with st.expander("Map optional M3G metadata fields", expanded=False):
+            st.caption("These fields use the names already defined in the bundled M3G database.")
+            for start in range(0, len(metadata_fields), 2):
+                field_columns = st.columns(2)
+                for field_col, field in zip(field_columns, metadata_fields[start:start + 2]):
+                    with field_col:
+                        selected = choose_source(field, [field])
+                    if selected != "None":
+                        metadata_mapping[field] = selected
+
+        id_and_field_sources = used_sources | set(metadata_mapping.values())
+        canonical_identifiers = {"name", "reference", "type"}
+        remaining_columns = [
+            column for column in columns
+            if column not in id_and_field_sources and normalized(column) not in canonical_identifiers
+        ]
+        registered_metadata = set(dataset_library[source_dataset_name].get("metadata_columns", []))
+        metadata_defaults = [
+            column for column in remaining_columns
+            if column in registered_metadata or not pd.api.types.is_numeric_dtype(source[column])
+        ]
+        role_token = hashlib.sha1(
+            repr((source_signature, tuple(sorted(id_and_field_sources)))).encode("utf-8")
+        ).hexdigest()[:10]
+        st.markdown("**Columns to keep as metadata**")
+        metadata_role_value = _role_chips(
+            items=remaining_columns, selected=metadata_defaults, default=metadata_defaults,
+            role="metadata", key=f"m3g_metadata_role_{role_token}",
+        )
+        extra_metadata = (
+            [column for column in metadata_role_value if column in remaining_columns]
+            if isinstance(metadata_role_value, list) else metadata_defaults
+        )
+        data_candidates = [column for column in remaining_columns if column not in extra_metadata]
+        data_defaults = [column for column in data_candidates if pd.api.types.is_numeric_dtype(source[column])]
+        st.markdown("**Columns to keep as data**")
+        data_role_value = _role_chips(
+            items=data_candidates, selected=data_defaults, default=data_defaults,
+            role="data", key=f"m3g_data_role_{role_token}",
+        )
+        variable_columns = (
+            [column for column in data_role_value if column in data_candidates]
+            if isinstance(data_role_value, list) else data_defaults
         )
 
-        metadata_mapping = {}
-        for field in metadata_fields:
-            selected = choose_source(field, metadata_candidates, [field])
-            if selected != "None":
-                metadata_mapping[field] = selected
+        builtin_variables = list(bundled.composition_columns) if bundled is not None else []
+        variable_mapping = {}
+        if variable_columns:
+            with st.expander("Map selected data columns to M3G variables", expanded=False):
+                st.caption("Detected matches are preselected. Keep the incoming name for a new variable.")
+                for start in range(0, len(variable_columns), 2):
+                    map_columns = st.columns(2)
+                    for map_col, incoming in zip(map_columns, variable_columns[start:start + 2]):
+                        matching = next((name for name in builtin_variables if normalized(name) == normalized(incoming)), None)
+                        keep_label = f"Keep incoming name: {incoming}"
+                        options = [keep_label, *builtin_variables]
+                        selected = map_col.selectbox(
+                            incoming, options,
+                            index=options.index(matching or keep_label),
+                            key=f"m3g_variable_map_{file_token}_{normalized(incoming)}",
+                        )
+                        variable_mapping[incoming] = incoming if selected == keep_label else selected
 
         mapping = {}
         if name_source != "None":
             mapping["name"] = name_source
+        if reference_source == "Use a fixed value":
+            reference_source = "__DataDive_reference_value"
         if reference_source != "None":
             mapping["reference"] = reference_source
-
-        fixed_types = {f"Fixed value: {kind}": kind for kind in ("bulk", "mineral", "melt", "fluid", "other")}
-        fixed_type = fixed_types.get(type_choice)
-        type_source = type_choice if type_choice in columns else None
-        if type_source:
+        if type_source is not None:
             mapping["type"] = type_source
-
-        metadata_source_columns = list(metadata_mapping.values())
-        metadata_cols = list(metadata_mapping)
-        import_source = source.copy()
-        chosen_sources = list(mapping.values()) + metadata_source_columns
-        duplicate_sources = sorted({col for col in chosen_sources if chosen_sources.count(col) > 1})
-        all_fields = {"name", "reference", "type", *metadata_fields}
-        for field in all_fields:
-            if field in import_source.columns and field not in chosen_sources:
-                import_source = import_source.drop(columns=[field])
-        rename_fields = {source_column: field for field, source_column in metadata_mapping.items()}
-        import_source = import_source.rename(columns=rename_fields)
-        if not type_source:
-            import_source["__DataDive_material_type"] = fixed_type or "bulk"
+        else:
             mapping["type"] = "__DataDive_material_type"
 
-        st.markdown("**Keep additional columns as metadata**")
-        extra_metadata_candidates = [
-            c for c in import_source.columns
-            if c not in chosen_sources and c not in {"name", "reference", "type", *metadata_fields}
-        ]
-        default_extra_metadata = [
-            c for c in extra_metadata_candidates
-            if not pd.api.types.is_numeric_dtype(import_source[c])
-        ]
-        extra_metadata = st.multiselect(
-            "Additional columns to preserve as metadata",
-            extra_metadata_candidates,
-            default=default_extra_metadata,
-            help="These columns are kept with each record but are not interpreted as geochemical measurements.",
+        fixed_type = type_source is None
+        assigned_sources = (
+            [value for value in (name_source, reference_source, type_source) if value not in (None, "None", "Use a fixed value")]
+            + list(metadata_mapping.values()) + extra_metadata + variable_columns
         )
-        metadata_cols = list(dict.fromkeys(metadata_cols + extra_metadata))
+        selected_sources = list(dict.fromkeys(assigned_sources))
+        source_for_editor = source.copy()
+        if reference_source == "__DataDive_reference_value":
+            source_for_editor[reference_source] = fixed_reference
+        if fixed_type:
+            source_for_editor["__DataDive_material_type"] = fixed_type_value
+            selected_sources.append("__DataDive_material_type")
 
-        st.markdown("#### 2. Check and map composition data")
-        reserved_fields = {"name", "reference", "type", *metadata_fields, "__DataDive_material_type"}
-        data_candidates = [
-            c for c in import_source.columns
-            if c not in reserved_fields and c not in chosen_sources and c not in extra_metadata
-        ]
-        numeric_defaults = [c for c in data_candidates if pd.api.types.is_numeric_dtype(import_source[c])]
-        variable_columns = st.multiselect(
-            "Incoming measurement columns",
-            data_candidates,
-            default=numeric_defaults or data_candidates,
-            help="Choose the incoming measurement columns. Next, map each one to a shipped M3G variable or keep its incoming name as a new variable.",
-        )
-        variable_mapping = {}
-        builtin_variables = list(bundled.composition_columns) if bundled is not None else []
-        if variable_columns:
-            st.markdown("**Incoming column → M3G variable**")
-            def normalized_variable(value):
-                return "".join(character.casefold() for character in str(value) if character.isalnum())
-
-            for incoming_variable in variable_columns:
-                normalized_incoming = normalized_variable(incoming_variable)
-                matching_builtin = next(
-                    (name for name in builtin_variables if normalized_variable(name) == normalized_incoming),
-                    None,
-                )
-                keep_label = f"Keep incoming name: {incoming_variable}"
-                # Keep the built-in choice even when it matches the incoming
-                # header; it is a distinct, useful choice from retaining the
-                # original header verbatim.
-                variable_options = [keep_label] + builtin_variables
-                default_variable = matching_builtin or keep_label
-                map_col, target_col = st.columns([1, 2])
-                with map_col:
-                    st.markdown(f"**Incoming**  \n`{incoming_variable}`")
-                with target_col:
-                    selected_variable = st.selectbox(
-                        "M3G variable",
-                        variable_options,
-                        index=variable_options.index(default_variable),
-                        key=f"m3g_variable_map_{file_token}_{incoming_variable}",
-                        label_visibility="collapsed",
-                    )
-                variable_mapping[incoming_variable] = (
-                    incoming_variable if selected_variable == keep_label else selected_variable
-                )
-
-        if variable_columns:
-            st.caption("Review the measurement values below. You can edit cells before validation; values in selected variable columns must be numeric.")
+        with st.expander("Edit dataset", expanded=False):
+            st.caption("Edit only the fields selected above. M3G will check identifiers, metadata, and numeric measurements before updating a library.")
             edited_values = st.data_editor(
-                import_source[variable_columns],
-                use_container_width=True,
-                hide_index=True,
-                num_rows="fixed",
-                key="composition_data_editor_" + hashlib.sha1(
-                    json.dumps({"file": file_token, "metadata": metadata_cols, "variables": variable_columns}, sort_keys=True).encode("utf-8")
-                ).hexdigest()[:12],
+                source_for_editor[selected_sources], use_container_width=True,
+                hide_index=True, num_rows="fixed",
+                key=f"m3g_dataset_editor_{file_token}_{role_token}",
             )
-            import_source = import_source.copy()
-            for variable in variable_columns:
-                import_source[variable] = edited_values[variable]
-            duplicate_targets = sorted({
-                target for target in variable_mapping.values()
-                if list(variable_mapping.values()).count(target) > 1
-            })
-            import_source = import_source.rename(columns=variable_mapping)
-            composition_columns = list(variable_mapping.values())
-        else:
-            st.warning("Select at least one geochemical variable to continue.")
-            duplicate_targets = []
-            composition_columns = []
-
+        import_source = edited_values.copy()
+        metadata_renames = {source_column: field for field, source_column in metadata_mapping.items()}
+        metadata_cols = list(metadata_mapping) + extra_metadata
+        import_source = import_source.rename(columns=metadata_renames)
+        import_source = import_source.rename(columns=variable_mapping)
+        composition_columns = list(variable_mapping.values())
+        duplicate_sources = sorted({column for column in assigned_sources if assigned_sources.count(column) > 1})
+        duplicate_targets = sorted({
+            target for target in composition_columns + metadata_cols + ["name", "reference", "type"]
+            if (composition_columns + metadata_cols + ["name", "reference", "type"]).count(target) > 1
+        })
         import_signature = hashlib.sha256(
-            (source_signature
-             + import_source.to_csv(index=False)
-             + json.dumps({"mapping": mapping, "metadata_mapping": metadata_mapping, "extra_metadata": extra_metadata, "variables": variable_mapping}, sort_keys=True)).encode("utf-8")
+            (source_signature + import_source.to_csv(index=False) + json.dumps({
+                "mapping": mapping, "metadata": metadata_mapping,
+                "extra_metadata": extra_metadata, "variables": variable_mapping,
+                "fixed_reference": fixed_reference,
+            }, sort_keys=True)).encode("utf-8")
         ).hexdigest()
-        mapping_valid = name_source != "None" and reference_source != "None" and not duplicate_sources and not duplicate_targets
+        mapping_valid = (
+            name_source != "None" and reference_source != "None"
+            and (reference_source != "__DataDive_reference_value" or bool(fixed_reference.strip()))
+            and not duplicate_sources and not duplicate_targets
+        )
         if duplicate_sources:
             st.error(f"A source column is mapped to more than one field: {', '.join(duplicate_sources)}. Choose distinct columns.")
         if duplicate_targets:

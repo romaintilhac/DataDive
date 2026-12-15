@@ -1,5 +1,5 @@
 import streamlit as st
-from utils.navigation import render_sidebar_navigation
+from utils.navigation import render_page_intro, render_sidebar_navigation
 
 render_sidebar_navigation()
 import pandas as pd
@@ -7,7 +7,7 @@ import pandas as pd
 from utils.global_database import GlobalDatabase
 
 st.title("Teaching example: compare with reference data")
-st.caption(
+render_page_intro(
     "Explore the bundled synthetic examples and compare them with your active dataset. "
     "These examples are separate from the M3G reference libraries."
 )

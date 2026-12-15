@@ -1,5 +1,5 @@
 import streamlit as st
-from utils.navigation import render_sidebar_navigation
+from utils.navigation import render_page_intro, render_sidebar_navigation
 
 render_sidebar_navigation()
 import pandas as pd
@@ -20,6 +20,7 @@ if "processed_data" not in st.session_state:
     st.session_state.processed_data = None
 
 st.title("7. Visualizations")
+render_page_intro("Select a library dataset and build common geochemical plots with editable axes, category colors, and marker styles. Use metadata fields to define groups.")
 
 dataset_library = ensure_dataset_registry()
 dataset_names = list(dataset_library)

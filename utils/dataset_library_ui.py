@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 import re
 
+from .navigation import render_page_intro
 from .dataset_registry import (
     activate_main_dataset,
     ensure_dataset_registry,
@@ -23,7 +24,7 @@ def render_library_persistence_controls():
     library = ensure_dataset_registry()
     path = local_dataset_library_path()
     st.subheader("Save library across sessions")
-    st.caption(
+    render_page_intro(
         "Save the current dataset library on this computer. DataDive will reload it automatically "
         "the next time a new app session starts. For a hosted app, this file is on the server and is shared "
         "between sessions; download a backup for a separate personal copy."

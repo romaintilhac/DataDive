@@ -6,7 +6,7 @@ DataDive is a modular workspace for exploring geochemical data. Each workflow mo
 
 1. **File upload** — Import a CSV or Excel file. Save it as a raw dataset in the library.
 2. **Online search** — Search linked geochemistry sources. This page is under development; GEOROC API access is experimental.
-3. **Manage library** — Save or reset the DataDive dataset library, inspect M3G reference data, and append selected library datasets to an M3G copy.
+3. **Manage library** — Save or reset the DataDive dataset library, browse the M3G database, and append selected library datasets to an M3G copy.
 4. **Data mapping** — Choose a library dataset, identify its sample column, classify metadata and measurements, edit values, then either save a mapped copy or confirm replacing the source.
 5. **Data processing** — Choose a dataset, review validation, run calculations or transformations, and either save a processed copy or confirm replacing the selected dataset.
 6. **Data query** — Filter one dataset or the whole library. Filters combine with AND or OR. Save the result as a named subdataset.
@@ -36,3 +36,4 @@ Keep a separate copy when you want to compare raw and transformed data later. Re
 - Map sample identifiers and metadata before plotting if a field is missing from **Color by** or **Style by**.
 - Keep publication references and source information as metadata so they remain attached to the dataset.
 - Use the teaching example to explore the visualization workflow without importing your own data.
+- Find the teaching example beside the user guide in the **Documentation** section of the sidebar.

@@ -73,6 +73,7 @@ for category, color, modules in categories:
             'justify-content:flex-start !important;text-align:left !important;'
             'white-space:normal !important;min-height:112px;box-sizing:border-box;'
             f'width:100%;padding:16px;border:1px solid {color}33;border-radius:8px;'
+            'font-size:1.12rem;line-height:1.4;'
             'text-decoration:none !important;}'
             f'.st-key-home-card-{category.lower()}-{module_index} a[data-testid="stPageLink-NavLink"]:hover {{background:#FFFFFF !important;border-color:{color} !important;}}'
         )
@@ -97,7 +98,14 @@ for category, color, modules in categories:
                         use_container_width=True,
                     )
 
-st.divider()
-st.subheader("Teaching example")
-st.write("Try a guided comparison using bundled synthetic reference data.")
-st.page_link("pages/9_Teaching_Example.py", label="Open the teaching example", icon="🎓")
+st.markdown(
+    '<div style="display:block;width:100%;box-sizing:border-box;background:#64758A;'
+    'color:#fff;padding:10px 14px;margin:32px 0 16px;border-radius:5px;'
+    'font-size:1.35rem;font-weight:700;">Documentation</div>',
+    unsafe_allow_html=True,
+)
+guide_col, teaching_col = st.columns(2)
+with guide_col:
+    st.page_link("pages/10_User_Guide.py", label="**User guide**  \nRead workflow instructions and tips.", icon="📘", use_container_width=True)
+with teaching_col:
+    st.page_link("pages/9_Teaching_Example.py", label="**Teaching example**  \nTry a guided comparison with bundled synthetic data.", icon="🎓", use_container_width=True)

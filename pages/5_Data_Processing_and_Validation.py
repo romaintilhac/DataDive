@@ -13,16 +13,16 @@ from utils.dataset_registry import (
     register_dataset,
     replace_dataset,
 )
-from utils.navigation import render_sidebar_navigation
+from utils.navigation import render_page_intro, render_sidebar_navigation
 from utils.pyrolite_integration import PyroliteAnalyzer
 
 
 render_sidebar_navigation()
 
 st.title("5. Data processing and validation")
-st.caption(
+render_page_intro(
     "Choose a dataset, then run only the calculations you need. Each calculation checks "
-    "its own input columns when you request it. Use **Data query** to filter or subset records."
+    "its own input columns when you request it. Use Data query to filter or subset records."
 )
 
 
@@ -49,13 +49,6 @@ def numeric_inputs(frame: pd.DataFrame, required: list[str]):
     if empty:
         return None, "No numeric values available in: " + ", ".join(empty) + "."
     return result, None
-
-
-def report_input_problem(problem: str | None) -> bool:
-    if problem:
-        st.error(problem)
-        return True
-    return False
 
 
 def save_working_result(result: pd.DataFrame, message: str):

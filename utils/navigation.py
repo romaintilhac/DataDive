@@ -1,6 +1,7 @@
 """Explicit, grouped navigation for every DataDive page."""
 
 from base64 import b64encode
+from html import escape
 from pathlib import Path
 
 import streamlit as st
@@ -9,6 +10,17 @@ import streamlit as st
 IMPORT_COLOR = "#123B63"
 PROCESS_COLOR = "#078579"
 VISUALIZE_COLOR = "#D99219"
+
+
+def render_page_intro(text: str):
+    """Render a clear, readable page purpose below the page title."""
+    st.markdown(
+        '<div style="font-size:1.28rem;line-height:1.45;font-weight:450;'
+        'max-width:1450px;margin:0 0 1.35rem;color:#35495b;">'
+        f"{escape(text)}"
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
 
 def render_sidebar_navigation():
@@ -52,7 +64,6 @@ def render_sidebar_navigation():
         st.page_link("pages/7_Visualizations.py", label="7. Visualizations", icon="📊")
         st.page_link("pages/8_Statistical_Analysis.py", label="8. Statistical analysis", icon="📈")
 
-        st.markdown("#### Teaching")
-        st.page_link("pages/9_Teaching_Example.py", label="Teaching example", icon="🎓")
         st.markdown("#### Documentation")
         st.page_link("pages/10_User_Guide.py", label="User guide", icon="📘")
+        st.page_link("pages/9_Teaching_Example.py", label="Teaching example", icon="🎓")
