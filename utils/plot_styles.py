@@ -108,8 +108,7 @@ def sanitize_plot_dataframe(frame):
 
 def render_plot_style_controls(key_prefix="plot_style"):
     """Render shared styling controls for Plotly outputs."""
-    with st.container(border=True):
-        st.subheader("Plot styling")
+    with st.expander("Plot styling", expanded=False):
         st.caption("Changes apply automatically to every plot in this session.")
         st.markdown("**Axes and grid**")
         frame_col, major_col, minor_col = st.columns(3)
