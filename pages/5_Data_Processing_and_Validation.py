@@ -125,12 +125,23 @@ with st.container(border=True):
             )
             fill_strategy = st.selectbox(
                 "Fill value",
-                ["Median", "Mean (average)", "Zero", "Custom value per column", "Leave as NA"],
+                [
+                    "Median", "Mean (average)", "Zero",
+                    "Custom value for all selected columns",
+                    "Custom value per column", "Leave as NA",
+                ],
                 key="processing_fill_numeric_strategy",
                 help="The fill applies only to selected columns and only where values are missing.",
             )
             custom_fill_values = {}
-            if fill_strategy == "Custom value per column":
+            custom_fill_all = None
+            if fill_strategy == "Custom value for all selected columns":
+                custom_fill_all = st.number_input(
+                    "Custom fill value for all selected columns",
+                    value=0.0,
+                    key="processing_custom_fill_all",
+                )
+            elif fill_strategy == "Custom value per column":
                 for column in fill_columns:
                     custom_fill_values[column] = st.number_input(
                         f"Fill value for {column}",
@@ -160,6 +171,8 @@ with st.container(border=True):
                     fill_value = cleaned[column].mean()
                 elif fill_strategy == "Zero":
                     fill_value = 0
+                elif fill_strategy == "Custom value for all selected columns":
+                    fill_value = custom_fill_all
                 else:
                     fill_value = custom_fill_values[column]
                 if pd.notna(fill_value):
