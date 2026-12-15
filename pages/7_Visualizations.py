@@ -1,6 +1,5 @@
 import streamlit as st
 from utils.navigation import render_page_intro, render_sidebar_navigation
-from utils.data_status_ui import render_current_data_status
 
 render_sidebar_navigation()
 import pandas as pd
@@ -33,6 +32,7 @@ render_page_intro("Select a library dataset and build common geochemical plots w
 
 dataset_library = ensure_dataset_registry()
 dataset_names = list(dataset_library)
+st.header("Dataset selection")
 if dataset_names:
     if st.session_state.get("visualization_dataset_selector") not in dataset_names:
         st.session_state["visualization_dataset_selector"] = dataset_names[0]
@@ -128,6 +128,7 @@ color_col = None if color_by == "None" else color_by
 style_col = None if style_by == "None" else style_by
 st.session_state.analysis_group_column = color_by
 
+st.header("Styling")
 st.caption("Color by and Style by list only columns classified as metadata. Map raw columns as metadata in Module 4 to make them available here.")
 marker_symbols = [
     "circle", "square", "diamond", "cross", "x", "triangle-up", "triangle-down",
@@ -281,8 +282,6 @@ if pyrolite_available:
     st.success("🔬 Pyrolite integration active - Enhanced geochemical analysis available!")
 else:
     st.warning("⚠️ Pyrolite not available - Using standard analysis functions")
-
-render_current_data_status(df)
 
 plot_registry = st.session_state.setdefault("visual_plot_registry", {})
 for _key in list(st.session_state.keys()):
@@ -470,6 +469,8 @@ def _apply_element_error_bars(figure, source_frame, normalization_values):
     if not applied:
         st.info("Error bars could not be matched to the element traces.")
     return figure
+
+st.header("Plotting")
 
 # Visualization tabs
 tab1, tab2, tab3, tab4, tab5 = st.tabs(["Scatter Plots", "Geochemical Plots", "Classification", "Pyrolite Enhanced", "Custom Plots"])
@@ -969,7 +970,7 @@ with tab5:
             st.info("Configure custom ratio settings and click 'Create Custom Ratio Plot'")
 
 # Export plots
-st.header("💾 Export Plots")
+st.header("Save and export")
 
 col1, col2, col3 = st.columns(3)
 
@@ -996,7 +997,7 @@ with col3:
             st.error("No current plot to export")
 
 # Plot gallery
-st.header("🖼️ Plot Gallery")
+st.subheader("Plot gallery")
 if plot_registry:
     plot_names = list(plot_registry)
     if st.session_state.get("visual_plot_gallery_selection") not in plot_names:
