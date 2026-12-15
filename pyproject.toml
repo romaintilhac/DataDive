@@ -30,3 +30,4 @@ include = ["utils*", "m3g*"]
 
 [tool.setuptools.package-data]
 m3g = ["data/*.csv"]
+utils = ["dataset_mapping_component/*.html", "dataset_role_chips_component/*.html"]

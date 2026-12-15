@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    html, body { margin: 0; padding: 0; font-family: sans-serif; color: #202124; }
+    .chip-list { display: flex; flex-wrap: wrap; gap: 7px; padding: 2px 0 6px; }
+    button.chip { appearance: none; border: 1px solid #c9cdd2; border-radius: 7px; padding: 7px 10px; background: #f3f4f6; color: #29313a; font-size: 13px; line-height: 1.15; cursor: pointer; }
+    button.chip:hover { border-color: #687889; }
+    button.chip.selected.metadata { background: #dcebfa; border-color: #8caecb; color: #17324a; }
+    button.chip.selected.data { background: #e2f0d9; border-color: #94b783; color: #223b1c; }
+    button.chip:focus-visible { outline: 2px solid #316b9a; outline-offset: 1px; }
+  </style>
+</head>
+<body>
+  <div id="chips" class="chip-list"></div>
+  <script>
+    const root = document.getElementById("chips");
+    function render(args) {
+      root.replaceChildren();
+      const selected = new Set(args.selected || []);
+      const roleClass = args.role === "metadata" ? "metadata" : "data";
+      for (const name of args.items || []) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = `chip ${roleClass}${selected.has(name) ? " selected" : ""}`;
+        chip.textContent = name;
+        chip.setAttribute("aria-pressed", selected.has(name) ? "true" : "false");
+        chip.addEventListener("click", () => {
+          const next = new Set(args.selected || []);
+          if (next.has(name)) next.delete(name); else next.add(name);
+          window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:setComponentValue", value: [...next]}, "*");
+        });
+        root.appendChild(chip);
+      }
+      const height = Math.max(34, root.scrollHeight + 4);
+      window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:setFrameHeight", height}, "*");
+    }
+    window.addEventListener("message", (event) => {
+      if (event.data && event.data.type === "streamlit:render") render(event.data.args);
+    });
+    window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1}, "*");
+    window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 36}, "*");
+  </script>
+</body>
+</html>

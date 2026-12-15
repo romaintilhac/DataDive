@@ -38,18 +38,20 @@ Preferred communication style: Simple, everyday language.
 - Data status indicators
 - Navigation overview
 
-### 1. Data upload and database handling (`pages/1_Data_Upload_and_Database_Handling.py`)
-- One local-file uploader that accepts a file or multi-file batch
-- Named dataset library with one main-analysis role and optional comparison roles
-- M3G reference database management and online database access/import
-- Per-dataset preview and export
+### Modular data workflow
+- `pages/1_Data_Import.py`: import local files and save named raw datasets
+- `pages/2_Online_Search.py`: search online sources and save retrieved GEOROC results
+- `pages/3_Database_Handling.py`: maintain M3G libraries using datasets already in the shared library; no separate import control
+- `pages/4_Data_Mapping.py`: select any library dataset, map/edit its columns, and save a named mapped copy
+- `pages/5_Data_Processing_and_Validation.py`: select a library dataset, validate/process it, and save a named processed copy
+- `pages/6_Data_Query.py`: query one dataset or the full library with iterative AND/OR filters and save a named subset
+- `pages/7_Visualizations.py`: select a dataset and explore geochemical plots with editable color/style encodings
+- `pages/8_Statistical_Analysis.py`: select a dataset and run statistical analyses
+- `pages/9_Teaching_Example.py`: guided synthetic-data example
+- The shared dataset library keeps each workflow output as a named dataset in the current session
+- Module 3 can save the library to `~/.datadive/dataset_library.zip`; new sessions reload that local snapshot automatically, and the same page can reset it or download a backup
 
-### 2. Dataset query (`pages/2_Dataset_Query.py`)
-- Query one named dataset or all datasets together
-- Apply iterative AND/OR filters to categorical and numeric columns
-- Pass the filtered result to processing and visualization
-
-### 3. Data processing and validation (`pages/3_Data_Processing_and_Validation.py`)
+### 5. Data processing and validation (`pages/5_Data_Processing_and_Validation.py`)
 - Enhanced geochemical calculations and derived parameters
 - Data cleaning and transformation
 - Advanced isotope ratio calculations with age corrections
@@ -57,7 +59,7 @@ Preferred communication style: Simple, everyday language.
 - Normalization procedures
 - Enhanced column reordering with intelligent suffix handling
 
-### 4. Visualizations and statistics (`pages/4_Visualizations_and_Statistics.py`)
+### 7. Visualizations (`pages/7_Visualizations.py`)
 - Interactive plotting with Plotly
 - Geochemical classification diagrams
 - Enhanced REE spider diagrams with proper formatting
@@ -66,7 +68,10 @@ Preferred communication style: Simple, everyday language.
 
 This workspace combines interactive visualization and statistical analysis.
 
-### 6. Enhanced Utility Classes
+### 8. Statistical analysis (`pages/8_Statistical_Analysis.py`)
+- Summary statistics, correlation, hypothesis testing, multivariate analysis, and advanced analytics
+
+### Enhanced Utility Classes
 - **DataProcessor**: Enhanced file loading, validation, and intelligent merging
 - **GeochemicalCalculator**: Advanced chemical calculations and ratios
 - **GeochemicalPlotter**: Enhanced visualization generation

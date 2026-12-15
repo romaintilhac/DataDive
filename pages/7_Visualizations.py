@@ -1,4 +1,7 @@
 import streamlit as st
+from utils.navigation import render_sidebar_navigation
+
+render_sidebar_navigation()
 import pandas as pd
 import numpy as np
 import plotly.express as px
@@ -8,28 +11,40 @@ import re
 from utils.visualizations import GeochemicalPlotter
 from utils.pyrolite_integration import PyroliteAnalyzer
 from utils.plot_styles import add_separate_encoding_legends
-from utils.dataset_registry import ensure_dataset_registry
+from utils.dataset_registry import ensure_dataset_registry, activate_main_dataset
 
-st.set_page_config(page_title="4. Visualizations and statistics", page_icon="📊", layout="wide")
 
 if "main_data" not in st.session_state:
     st.session_state.main_data = None
 if "processed_data" not in st.session_state:
     st.session_state.processed_data = None
 
-st.title("4. Visualizations and statistics")
+st.title("7. Visualizations")
+
+dataset_library = ensure_dataset_registry()
+dataset_names = list(dataset_library)
+if dataset_names:
+    if st.session_state.get("visualization_dataset_selector") not in dataset_names:
+        st.session_state["visualization_dataset_selector"] = dataset_names[0]
+    selected_name = st.selectbox(
+        "Dataset to visualize", dataset_names,
+        index=dataset_names.index(st.session_state["visualization_dataset_selector"]),
+        key="visualization_dataset_selector",
+    )
+    if selected_name != st.session_state.get("main_dataset_name"):
+        activate_main_dataset(selected_name)
 
 # Check if data is loaded
 if st.session_state.main_data is None:
     st.warning("⚠️ No data loaded. Please upload data first.")
-    if st.button("Open Step 1: Data upload and online databases"):
-        st.switch_page("pages/1_Data_Upload_and_Database_Handling.py")
+    if st.button("Open Module 1: File upload", type="primary"):
+        st.switch_page("pages/1_Data_Import.py")
     st.stop()
 
 # Use processed data if available, otherwise use main data
 if st.session_state.get("analysis_data") is not None:
     df = st.session_state.analysis_data.copy()
-    st.info(f"Using the filtered dataset from Step 3 ({len(df)} records).")
+    st.info(f"Using the filtered dataset from Data query ({len(df)} records).")
 elif 'processed_data' in st.session_state and st.session_state.processed_data is not None:
     df = st.session_state.processed_data.copy()
     st.info("📈 Using processed data with calculated parameters")
@@ -59,15 +74,22 @@ if comparison_frames:
     df = pd.concat([df, *comparison_frames], ignore_index=True, sort=False)
     st.info(f"Including {len(comparison_frames)} comparison dataset(s). Use **Dataset_Name** as Color by or Style by to distinguish them.")
 
-# One workspace for plots, subgroup selection, and statistical analysis.
-view = st.radio(
-    "Workspace", ["Visualizations", "Statistical Analysis"],
-    horizontal=True, key="explore_workspace_view",
+# Visualization subgroup selection is limited to fields explicitly classified
+# as metadata in each dataset's library entry.
+metadata_columns = set(
+    dataset_library.get(main_dataset_name, {}).get("metadata_columns", [])
 )
-group_columns = [
-    c for c in df.columns
-    if not pd.api.types.is_numeric_dtype(df[c]) and df[c].nunique(dropna=True) <= 100
-]
+for comparison_name in st.session_state.get("comparison_dataset_names", []):
+    metadata_columns.update(
+        dataset_library.get(comparison_name, {}).get("metadata_columns", [])
+    )
+for query_name in st.session_state.get("query_dataset_names", []):
+    metadata_columns.update(
+        dataset_library.get(query_name, {}).get("metadata_columns", [])
+    )
+if "Dataset_Name" in df.columns:
+    metadata_columns.add("Dataset_Name")
+group_columns = [column for column in df.columns if column in metadata_columns]
 encoding_options = ["None"] + group_columns
 for encoding_key in ("explore_color_by", "explore_style_by"):
     if st.session_state.get(encoding_key) not in encoding_options:
@@ -93,7 +115,7 @@ color_col = None if color_by == "None" else color_by
 style_col = None if style_by == "None" else style_by
 st.session_state.analysis_group_column = color_by
 
-st.caption("Category assignments are detected from the filtered dataset. Change colors and marker shapes here, then create or refresh a plot to apply them.")
+st.caption("Color by and Style by list only columns classified as metadata. Map raw columns as metadata in Module 4 to make them available here.")
 marker_symbols = [
     "circle", "square", "diamond", "cross", "x", "triangle-up", "triangle-down",
     "star", "hexagon", "pentagon", "hourglass", "bowtie", "triangle-left", "triangle-right",
@@ -124,10 +146,13 @@ def _reset_colors_from_palette():
     field = st.session_state.get("explore_color_by")
     if not field or field == "None" or field not in df.columns:
         return
+    categories = df[field].dropna().unique().tolist()
+    if len(categories) > 100:
+        return
     selected_palette = getattr(
         px.colors.qualitative, st.session_state.get("explore_color_palette", "Plotly")
     )
-    for i, value in enumerate(df[field].dropna().unique().tolist()):
+    for i, value in enumerate(categories):
         category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
         st.session_state[f"appearance_color_{field}_{category_key}"] = _palette_color_to_hex(
             selected_palette[i % len(selected_palette)]
@@ -147,14 +172,17 @@ with st.expander("Category assignments · preview and customize", expanded=True)
             palette = getattr(px.colors.qualitative, palette_name)
             if color_col is not None:
                 color_values = df[color_col].dropna().unique().tolist()
-                for i, value in enumerate(color_values):
-                    category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
-                    default_color = _palette_color_to_hex(palette[i % len(palette)])
-                    assigned_color = st.color_picker(
-                        str(value), value=default_color,
-                        key=f"appearance_color_{color_col}_{category_key}",
-                    )
-                    color_map[str(value)] = assigned_color
+                if len(color_values) <= 100:
+                    for i, value in enumerate(color_values):
+                        category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
+                        default_color = _palette_color_to_hex(palette[i % len(palette)])
+                        assigned_color = st.color_picker(
+                            str(value), value=default_color,
+                            key=f"appearance_color_{color_col}_{category_key}",
+                        )
+                        color_map[str(value)] = assigned_color
+                else:
+                    st.info(f"{len(color_values):,} categories detected. Individual color editing is hidden; the plot uses automatic palette assignments.")
             else:
                 st.caption("Choose a field in Color by to edit its category colors.")
 
@@ -163,24 +191,18 @@ with st.expander("Category assignments · preview and customize", expanded=True)
             st.markdown(f"**Marker shapes · {style_col or 'select a field'}**")
             if style_col is not None:
                 style_values = df[style_col].dropna().unique().tolist()
-                for i, value in enumerate(style_values):
-                    category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
-                    assigned_symbol = st.selectbox(
-                        str(value), marker_symbols, index=i % len(marker_symbols),
-                        key=f"appearance_symbol_{style_col}_{category_key}",
-                    )
-                    symbol_map[str(value)] = assigned_symbol
+                if len(style_values) <= 100:
+                    for i, value in enumerate(style_values):
+                        category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
+                        assigned_symbol = st.selectbox(
+                            str(value), marker_symbols, index=i % len(marker_symbols),
+                            key=f"appearance_symbol_{style_col}_{category_key}",
+                        )
+                        symbol_map[str(value)] = assigned_symbol
+                else:
+                    st.info(f"{len(style_values):,} categories detected. Individual marker editing is hidden; plots use automatic marker assignments.")
             else:
                 st.caption("Choose a field in Style by to edit its marker shapes.")
-
-if view == "Statistical Analysis":
-    from utils.statistical_analysis_ui import render_statistical_analysis
-
-    render_statistical_analysis(
-        color_col=color_col, style_col=style_col,
-        color_map=color_map, symbol_map=symbol_map,
-    )
-    st.stop()
 
 # Initialize plotter and pyrolite analyzer
 if 'plotter' not in st.session_state:

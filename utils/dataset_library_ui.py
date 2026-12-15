@@ -2,12 +2,88 @@
 
 import pandas as pd
 import streamlit as st
+import re
 
-from .dataset_registry import activate_main_dataset, ensure_dataset_registry
+from .dataset_registry import (
+    activate_main_dataset,
+    ensure_dataset_registry,
+    local_dataset_library_path,
+    reset_dataset_library_locally,
+    save_dataset_library_locally,
+    serialize_dataset_library,
+)
 
 
 def _activate_selected_main_dataset():
     activate_main_dataset(st.session_state.get("main_dataset_selector", ""))
+
+
+def render_library_persistence_controls():
+    """Save or reset the session library stored on this app's host machine."""
+    library = ensure_dataset_registry()
+    path = local_dataset_library_path()
+    st.subheader("Save library across sessions")
+    st.caption(
+        "Save the current dataset library on this computer. DataDive will reload it automatically "
+        "the next time a new app session starts. For a hosted app, this file is on the server and is shared "
+        "between sessions; download a backup for a separate personal copy."
+    )
+    library_name = st.text_input("Library name", key="dataset_library_name")
+    if path.is_file():
+        saved_time = pd.Timestamp(path.stat().st_mtime, unit="s").strftime("%Y-%m-%d %H:%M")
+        st.caption(f"Saved library: **{library_name}** · {path} · last saved {saved_time}")
+    else:
+        st.caption(f"Local save location: {path}")
+
+    save_col, download_col = st.columns(2)
+    with save_col:
+        if st.button(
+            "Save library on this computer",
+            type="primary",
+            key="save_dataset_library_locally",
+            use_container_width=True,
+            disabled=not library or not library_name.strip(),
+        ):
+            try:
+                saved_path = save_dataset_library_locally()
+                st.success(f"Saved **{library_name.strip()}** with {len(library)} datasets to {saved_path}.")
+            except Exception as exc:
+                st.error(f"Could not save the dataset library: {exc}")
+    with download_col:
+        st.download_button(
+            "Download library backup",
+            data=serialize_dataset_library(library),
+            file_name=f"{re.sub(r'[^A-Za-z0-9._-]+', '_', library_name.strip()).strip('_') or 'datadive_library'}.zip",
+            mime="application/zip",
+            key="download_dataset_library_backup",
+            use_container_width=True,
+            disabled=not library,
+        )
+
+    with st.expander("Reset the DataDive dataset library", expanded=False):
+        st.warning(
+            "This clears all datasets from the current session and deletes the saved local library file. "
+            "On a hosted app, the saved file is shared by sessions. M3G reference libraries are not affected."
+        )
+        confirmation = st.text_input(
+            "Type RESET LIBRARY to confirm",
+            key="confirm_reset_dataset_library",
+        )
+        if st.button(
+            "Reset dataset library",
+            key="reset_dataset_library",
+            disabled=confirmation != "RESET LIBRARY",
+        ):
+            try:
+                reset_dataset_library_locally()
+                st.success("The current and saved DataDive dataset libraries have been reset.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Could not reset the dataset library: {exc}")
+
+    load_error = st.session_state.get("dataset_library_load_error")
+    if load_error:
+        st.error(f"The saved dataset library could not be loaded: {load_error}")
 
 
 def render_dataset_library():
@@ -25,7 +101,7 @@ def render_dataset_library():
         current_main = dataset_names[0]
         activate_main_dataset(current_main)
     if st.session_state.get("main_dataset_selector") not in dataset_names:
-        st.session_state.main_dataset_selector = current_main
+        st.session_state["main_dataset_selector"] = dataset_names[0]
 
     selected_main = st.selectbox(
         "Main analysis dataset", dataset_names, index=dataset_names.index(current_main),

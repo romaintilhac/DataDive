@@ -31,7 +31,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     if st.session_state.main_data is None:
         st.warning("⚠️ No data loaded. Please upload data first.")
         if st.button("Go to Data Upload"):
-            st.switch_page("pages/1_Data_Upload_and_Database_Handling.py")
+            st.switch_page("pages/1_Data_Import.py")
         st.stop()
 
     # Use processed data if available, otherwise use main data

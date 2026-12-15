@@ -1,0 +1,114 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    html, body { margin: 0; padding: 0; font-family: sans-serif; color: #202124; }
+    .wrap { width: 100%; max-height: 480px; overflow: auto; border: 1px solid #d5d9de; border-radius: 6px; }
+    table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 13px; }
+    th, td { padding: 7px 10px; border-right: 1px solid #d8dde3; border-bottom: 1px solid #d8dde3; min-width: 115px; max-width: 220px; }
+    thead th { position: sticky; top: 0; z-index: 2; text-align: left; font-weight: 650; }
+    thead th:first-child, tbody th { position: sticky; left: 0; z-index: 1; background: #f4f6f8; text-align: left; min-width: 125px; }
+    thead th:first-child { z-index: 3; }
+    .role { display: block; opacity: .7; font-size: 11px; margin-top: 3px; }
+    .mapped-row th { background: #e8edf2; }
+    .mapped-row input { box-sizing: border-box; width: 100%; min-width: 100px; border: 1px solid #96a4b2; border-radius: 4px; background: rgba(255,255,255,.82); padding: 5px 6px; color: #202124; }
+    .mapped-row input:focus { outline: 2px solid #3b82f6; border-color: #3b82f6; }
+    .sample { background: #fff2cc; }
+    .metadata { background: #dcebfa; }
+    .data { background: #e2f0d9; }
+    .excluded { background: #f1f1f1; }
+  </style>
+</head>
+<body>
+  <div class="wrap"><table id="mapping-table"></table></div>
+  <script>
+    const palette = { sample: "#fff2cc", metadata: "#dcebfa", data: "#e2f0d9", excluded: "#f1f1f1" };
+    const table = document.getElementById("mapping-table");
+    let lastRevision = null;
+
+    function sendValue(value) {
+      window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:setComponentValue", value}, "*");
+    }
+    function sendHeight() {
+      const height = Math.min(480, table.parentElement.scrollHeight + 2);
+      window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:setFrameHeight", height}, "*");
+    }
+    function render(args) {
+      const revision = args.revision || "";
+      const targets = Array.isArray(args.mapped_names) ? args.mapped_names : [];
+      const reset = revision !== lastRevision;
+      lastRevision = revision;
+      table.replaceChildren();
+
+      const thead = document.createElement("thead");
+      const headerRow = document.createElement("tr");
+      const corner = document.createElement("th");
+      corner.textContent = "Incoming column";
+      corner.style.background = "#26384a";
+      corner.style.color = "#fff";
+      headerRow.appendChild(corner);
+      args.columns.forEach((column) => {
+        const th = document.createElement("th");
+        th.className = column.role;
+        th.style.background = palette[column.role] || palette.excluded;
+        const name = document.createElement("span");
+        name.textContent = column.name;
+        const role = document.createElement("span");
+        role.className = "role";
+        role.textContent = `${column.type} · ${column.role_label}`;
+        th.append(name, role);
+        headerRow.appendChild(th);
+      });
+      thead.appendChild(headerRow);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+      const mappedRow = document.createElement("tr");
+      mappedRow.className = "mapped-row";
+      const mappedLabel = document.createElement("th");
+      mappedLabel.textContent = "Mapped name";
+      mappedRow.appendChild(mappedLabel);
+      const inputs = [];
+      args.columns.forEach((column, index) => {
+        const td = document.createElement("td");
+        td.style.background = palette[column.role] || palette.excluded;
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = reset ? (targets[index] || "") : (targets[index] || "");
+        input.disabled = column.role === "sample";
+        input.setAttribute("aria-label", `Mapped name for ${column.name}`);
+        inputs.push(input);
+        td.appendChild(input);
+        mappedRow.appendChild(td);
+      });
+      const commitNames = () => sendValue(inputs.map((input) => input.value));
+      inputs.forEach((input) => input.addEventListener("change", commitNames));
+      tbody.appendChild(mappedRow);
+
+      args.rows.forEach((row, rowIndex) => {
+        const tr = document.createElement("tr");
+        const label = document.createElement("th");
+        label.textContent = `Preview ${rowIndex + 1}`;
+        tr.appendChild(label);
+        row.forEach((value, index) => {
+          const td = document.createElement("td");
+          const column = args.columns[index];
+          td.style.background = palette[column.role] || palette.excluded;
+          td.textContent = value == null ? "" : String(value);
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      requestAnimationFrame(sendHeight);
+    }
+
+    window.addEventListener("message", (event) => {
+      if (event.data && event.data.type === "streamlit:render") render(event.data.args);
+    });
+    window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1}, "*");
+    window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 300}, "*");
+  </script>
+</body>
+</html>

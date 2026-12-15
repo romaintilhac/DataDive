@@ -1,4 +1,4 @@
-"""M3G database management controls embedded in Data Upload."""
+"""M3G database management controls for datasets already in the library."""
 
 from importlib import resources
 import hashlib
@@ -10,6 +10,7 @@ import streamlit as st
 
 from m3g import CompositionDatabase, DatabaseManager, DatabaseUpdater
 from utils.dataset_registry import register_dataset
+from utils.dataset_registry import ensure_dataset_registry
 
 
 LOCAL_BUILTIN_NAME = "DataDive_Built_In"
@@ -51,7 +52,12 @@ def _target_paths(target, manager):
 
 def _use_database(database, label, dataset_name=None):
     analysis_df = database.df.rename(columns={"name": "Sample"}).copy()
-    actual_name = register_dataset(analysis_df, dataset_name or label)
+    metadata_columns = ["Sample"] + [
+        column for column in database.metadata_columns if column in analysis_df.columns
+    ]
+    actual_name = register_dataset(
+        analysis_df, dataset_name or label, metadata_columns=metadata_columns
+    )
     st.success(f"Added {len(analysis_df)} records from {label} as dataset **{actual_name}**. Assign its role in the dataset preview below.")
 
 
@@ -133,7 +139,7 @@ def render_composition_library():
                 st.caption("A reserved, locally editable counterpart to the shipped M3G reference set. Use this if you want to maintain your own amended version of those references. It never changes the packaged original; updating this copy requires an extra confirmation.")
                 if local_builtin_exists:
                     st.success("Local counterpart already exists. Select it in Browse to use it, or choose it as the update target below.")
-                elif st.button("Create local M3G copy", key="create_local_builtin", use_container_width=True):
+                elif st.button("Create local M3G copy", type="primary", key="create_local_builtin", use_container_width=True):
                     try:
                         location = manager.add_database(LOCAL_BUILTIN_NAME, bundled)
                         st.success(f"Created the editable copy at {location}.")
@@ -181,32 +187,35 @@ def render_composition_library():
 
     st.subheader("Add records to an M3G reference library")
     st.caption(
-        "To update a library, upload new reference rows, map the identifying and composition columns, validate them, "
-        "then select a destination and confirm the append. Existing records are preserved; duplicate records are rejected. "
-        "This maintenance import also accepts Excel workbooks. Use A. Upload files for ordinary analysis datasets."
+        "Choose any dataset already in the shared library, map its identifying and composition columns, validate it, "
+        "then select the M3G destination and confirm the append. Existing records are preserved; duplicate records are rejected. "
+        "Import files in Module 1 first."
     )
-    uploaded = st.file_uploader(
-        "Incoming reference records (CSV or Excel)",
-        type=["csv", "xlsx", "xls"],
-        key="composition_csv",
-        help="For Excel files, DataDive reads the first worksheet. Upload new rows to append; existing reference records are not overwritten.",
-    )
-    if uploaded is None:
+    dataset_library = ensure_dataset_registry()
+    dataset_names = list(dataset_library)
+    if not dataset_names:
+        st.info("Import or search for a dataset in Modules 1 or 2 first. It will appear here as a possible M3G update source.")
         _show_saved_libraries(manager)
         return
 
+    if st.session_state.get("composition_source_dataset") not in dataset_names:
+        st.session_state["composition_source_dataset"] = dataset_names[0]
+    source_dataset_name = st.selectbox(
+        "Dataset to add to an M3G library", dataset_names,
+        index=dataset_names.index(st.session_state["composition_source_dataset"]),
+        key="composition_source_dataset",
+    )
+    source = dataset_library[source_dataset_name]["data"].copy()
+    source_signature = hashlib.sha1((source_dataset_name + source.to_csv(index=False)).encode("utf-8")).hexdigest()
+
     try:
-        file_token = hashlib.sha1(uploaded.getvalue()).hexdigest()[:12]
-        if uploaded.name.lower().endswith(".csv"):
-            source = pd.read_csv(uploaded)
-        else:
-            source = pd.read_excel(uploaded, sheet_name=0)
+        file_token = source_signature[:12]
         st.markdown("#### 1. Map identifiers and metadata")
-        st.write(f"Incoming reference preview · {len(source)} rows, {len(source.columns)} columns · {uploaded.name}")
+        st.write(f"Incoming reference preview · {len(source)} rows, {len(source.columns)} columns · {source_dataset_name}")
         st.dataframe(source.head(8), use_container_width=True, hide_index=True)
         columns = list(source.columns)
         if not columns:
-            st.error("The uploaded file has no columns.")
+            st.error("The selected dataset has no columns.")
             _show_saved_libraries(manager)
             return
 
@@ -224,9 +233,23 @@ def render_composition_library():
         name_source = choose_source(
             "Name", columns, ["name", "Sample", "sample", "Sample_ID", "SampleID"]
         )
-        reference_source = choose_source(
-            "Reference", columns, ["reference", "Publication", "Citation", "DOI"]
+        reference_guess = next((name for name in columns if name.casefold() in {"reference", "publication", "citation", "doi"}), None)
+        reference_options = ["None"] + columns + ["Fixed value"]
+        reference_source = st.selectbox(
+            "Reference", reference_options,
+            index=reference_options.index(reference_guess) if reference_guess else 0,
+            key=f"m3g_field_map_{file_token}_reference",
         )
+        if reference_source == "Fixed value":
+            fixed_reference = st.text_input(
+                "Reference to attach to these records",
+                value=source_dataset_name,
+                key=f"m3g_fixed_reference_{file_token}",
+            )
+            source = source.copy()
+            source["__DataDive_reference_value"] = fixed_reference
+            columns = list(source.columns)
+            reference_source = "__DataDive_reference_value"
         type_choices = ["None", *columns, "Fixed value: bulk", "Fixed value: mineral", "Fixed value: melt", "Fixed value: fluid", "Fixed value: other"]
         guessed_type = next((col for col in columns if col.casefold() in {"type", "material", "material type"}), None)
         default_type = guessed_type if guessed_type else "Fixed value: bulk"
@@ -358,7 +381,7 @@ def render_composition_library():
             composition_columns = []
 
         import_signature = hashlib.sha256(
-            (hashlib.sha256(uploaded.getvalue()).hexdigest()
+            (source_signature
              + import_source.to_csv(index=False)
              + json.dumps({"mapping": mapping, "metadata_mapping": metadata_mapping, "extra_metadata": extra_metadata, "variables": variable_mapping}, sort_keys=True)).encode("utf-8")
         ).hexdigest()
@@ -418,7 +441,7 @@ def render_composition_library():
                         new_name = st.text_input(
                             "New library name", value="My_Reference_Data", key="composition_library_name"
                         )
-                        if st.button("Save as new M3G library", key="save_composition_library", use_container_width=True):
+                        if st.button("Save as new M3G library", type="primary", key="save_composition_library", use_container_width=True):
                             try:
                                 imported_db = _staged_import_database()
                                 location = manager.add_database(new_name, imported_db)
@@ -431,13 +454,21 @@ def render_composition_library():
                     with st.container(border=True):
                         st.markdown("**Add these records to DataDive**")
                         st.caption("Adds the imported compositions as a named dataset. Choose its analysis or comparison role in the dataset library below.")
-                        if st.button("Add as analysis/comparison dataset", key="send_compositions_to_analysis", use_container_width=True):
+                        if st.button("Add as analysis/comparison dataset", type="primary", key="send_compositions_to_analysis", use_container_width=True):
                             analysis_df = imported_df.rename(columns={"name": "Sample"}).copy()
-                            dataset_name = register_dataset(analysis_df, "M3G imported compositions")
+                            imported_metadata = [
+                                "Sample" if column == "name" else column
+                                for column in st.session_state.composition_import_metadata
+                            ]
+                            dataset_name = register_dataset(
+                                analysis_df,
+                                "M3G imported compositions",
+                                metadata_columns=imported_metadata + ["Sample"],
+                            )
                             st.success(f"Added records as dataset **{dataset_name}**.")
 
     except Exception as exc:
-        st.error(f"Could not read or validate the uploaded file: {exc}")
+        st.error(f"Could not read or validate the selected dataset: {exc}")
 
     _show_saved_libraries(manager)
 
@@ -466,7 +497,7 @@ def _render_update_controls(manager, saved_names, default_exists, local_builtin_
     st.caption("Select the destination, review the validation report, then confirm the append. Existing records are preserved and backups are made before writing.")
     target = st.selectbox("M3G library to update", targets, key="composition_update_target")
     validation_key = "composition_update_validation"
-    if st.button("Check and preview this update", key="validate_database_update"):
+    if st.button("Check and preview this update", type="primary", key="validate_database_update"):
         try:
             current = _database_for_target(target, manager)
             incoming = _staged_import_database()

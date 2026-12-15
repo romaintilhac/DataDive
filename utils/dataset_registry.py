@@ -2,21 +2,154 @@
 
 from __future__ import annotations
 
+from io import BytesIO
+import json
+from pathlib import Path
 import re
+import zipfile
 
 import pandas as pd
 import streamlit as st
 
 
+LIBRARY_FORMAT_VERSION = 1
+
+
+def local_dataset_library_path() -> Path:
+    """Persistent per-user library snapshot used across app sessions."""
+    return Path.home() / ".datadive" / "dataset_library.zip"
+
+
+def serialize_dataset_library(library: dict | None = None) -> bytes:
+    """Build a portable ZIP archive containing CSV datasets and metadata."""
+    library = ensure_dataset_registry() if library is None else library
+    output = BytesIO()
+    manifest = {
+        "format_version": LIBRARY_FORMAT_VERSION,
+        "library_name": st.session_state.get("dataset_library_name", "My DataDive library"),
+        "datasets": [],
+    }
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for index, (name, item) in enumerate(library.items()):
+            data = item.get("data")
+            if not isinstance(data, pd.DataFrame):
+                continue
+            data_path = f"datasets/{index:04d}.csv"
+            archive.writestr(data_path, data.to_csv(index=False).encode("utf-8"))
+            manifest["datasets"].append({
+                "name": name,
+                "data_path": data_path,
+                "columns": [str(column) for column in data.columns],
+                "source": item.get("source", ""),
+                "filename": item.get("filename", ""),
+                "metadata_columns": item.get("metadata_columns", []),
+            })
+        archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+    return output.getvalue()
+
+
+def _read_dataset_library(path: Path) -> tuple[dict, str]:
+    """Read a saved library archive without loading executable objects."""
+    datasets = {}
+    with zipfile.ZipFile(path, "r") as archive:
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+        if manifest.get("format_version") != LIBRARY_FORMAT_VERSION:
+            raise ValueError("This library archive uses an unsupported format version.")
+        for item in manifest.get("datasets", []):
+            csv_bytes = archive.read(item["data_path"])
+            if csv_bytes.strip():
+                metadata_columns = item.get("metadata_columns", [])
+                data = pd.read_csv(
+                    BytesIO(csv_bytes),
+                    dtype={column: "string" for column in metadata_columns if column in item.get("columns", [])},
+                )
+            else:
+                data = pd.DataFrame(columns=item.get("columns", []))
+            datasets[item["name"]] = {
+                "data": data,
+                "source": item.get("source", ""),
+                "filename": item.get("filename", ""),
+                "metadata_columns": [
+                    column for column in item.get("metadata_columns", [])
+                    if column in data.columns
+                ],
+            }
+    return datasets, str(manifest.get("library_name") or "My DataDive library")
+
+
+def save_dataset_library_locally() -> Path:
+    """Persist the current library to the default local archive path."""
+    path = local_dataset_library_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = path.with_suffix(".zip.tmp")
+    temporary_path.write_bytes(serialize_dataset_library())
+    temporary_path.replace(path)
+    return path
+
+
+def reset_dataset_library_locally() -> None:
+    """Clear the session library and remove its persistent local snapshot."""
+    path = local_dataset_library_path()
+    if path.exists():
+        path.unlink()
+    st.session_state["dataset_library"] = {}
+    for key in (
+        "main_dataset_name", "main_data", "processed_data", "analysis_data",
+        "dataset_query_scope", "query_dataset_names", "_query_result_cache",
+        "_query_scope_cache",
+    ):
+        st.session_state.pop(key, None)
+    st.session_state["comparison_dataset_names"] = []
+    st.session_state["dataset_library_name"] = "My DataDive library"
+    st.session_state["_dataset_library_autoload_attempted"] = True
+
+
+def _infer_metadata_columns(data: pd.DataFrame) -> list[str]:
+    """Use text fields and the conventional sample identifier as raw metadata."""
+    sample_identifiers = {
+        "sample", "samplename", "sampleid", "samplenum", "samplenumber",
+        "specimen", "specimenid", "igsn",
+    }
+    return [
+        column for column in data.columns
+        if not pd.api.types.is_numeric_dtype(data[column])
+        or "".join(character for character in str(column).casefold() if character.isalnum()) in sample_identifiers
+    ]
+
+
 def ensure_dataset_registry() -> dict:
     """Initialize the library and migrate a pre-existing active dataset once."""
     library = st.session_state.setdefault("dataset_library", {})
+    if not st.session_state.get("_dataset_library_autoload_attempted"):
+        st.session_state["_dataset_library_autoload_attempted"] = True
+        saved_path = local_dataset_library_path()
+        if not library and saved_path.is_file():
+            try:
+                saved_library, saved_name = _read_dataset_library(saved_path)
+                library.update(saved_library)
+                st.session_state["dataset_library_name"] = saved_name
+            except Exception as exc:
+                st.session_state["dataset_library_load_error"] = str(exc)
+    st.session_state.setdefault("dataset_library_name", "My DataDive library")
+    if library and not st.session_state.get("main_dataset_name"):
+        first_name = next(iter(library))
+        st.session_state["main_dataset_name"] = first_name
+        st.session_state["main_data"] = library[first_name]["data"].copy()
     if not library and isinstance(st.session_state.get("main_data"), pd.DataFrame):
         legacy = st.session_state.main_data
         library["Imported dataset"] = {
             "data": legacy.copy(), "source": "Previously loaded dataset", "filename": "",
+            "metadata_columns": _infer_metadata_columns(legacy),
         }
         st.session_state.setdefault("main_dataset_name", "Imported dataset")
+    for item in library.values():
+        data = item.get("data") if isinstance(item, dict) else None
+        if isinstance(data, pd.DataFrame):
+            metadata = item.get("metadata_columns")
+            if not isinstance(metadata, list):
+                item["metadata_columns"] = _infer_metadata_columns(data)
+            else:
+                item["metadata_columns"] = [column for column in metadata if column in data.columns]
     active_name = st.session_state.get("main_dataset_name")
     active_data = st.session_state.get("main_data")
     if active_name in library and isinstance(active_data, pd.DataFrame):
@@ -28,7 +161,12 @@ def ensure_dataset_registry() -> dict:
     return library
 
 
-def register_dataset(data: pd.DataFrame, name: str, filename: str = "") -> str:
+def register_dataset(
+    data: pd.DataFrame,
+    name: str,
+    filename: str = "",
+    metadata_columns: list[str] | None = None,
+) -> str:
     """Save a copy under a unique, readable name and return the actual name."""
     library = ensure_dataset_registry()
     base = re.sub(r"\s+", " ", (name or "Imported dataset").strip()) or "Imported dataset"
@@ -37,11 +175,41 @@ def register_dataset(data: pd.DataFrame, name: str, filename: str = "") -> str:
     while actual in library:
         actual = f"{base} ({suffix})"
         suffix += 1
-    library[actual] = {"data": data.copy(), "filename": filename}
+    metadata = _infer_metadata_columns(data) if metadata_columns is None else metadata_columns
+    library[actual] = {
+        "data": data.copy(),
+        "filename": filename,
+        "metadata_columns": [column for column in metadata if column in data.columns],
+    }
     if not st.session_state.get("main_dataset_name"):
         st.session_state.main_dataset_name = actual
         activate_main_dataset(actual)
     return actual
+
+
+def replace_dataset(
+    name: str,
+    data: pd.DataFrame,
+    metadata_columns: list[str] | None = None,
+) -> str:
+    """Replace one library entry while retaining its name and provenance."""
+    library = ensure_dataset_registry()
+    if name not in library:
+        raise KeyError(f"Dataset {name!r} is no longer in the library.")
+    previous = library[name]
+    metadata = previous.get("metadata_columns", []) if metadata_columns is None else metadata_columns
+    library[name] = {
+        **previous,
+        "data": data.copy(),
+        "metadata_columns": [column for column in metadata if column in data.columns],
+    }
+    st.session_state.pop("analysis_data", None)
+    st.session_state.pop("_query_result_cache", None)
+    st.session_state.pop("_query_scope_cache", None)
+    if st.session_state.get("main_dataset_name") == name:
+        st.session_state.main_data = data.copy()
+        st.session_state.processed_data = None
+    return name
 
 
 def activate_main_dataset(name: str) -> None:
