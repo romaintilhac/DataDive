@@ -104,6 +104,14 @@ def render_plot_style_controls(key_prefix="plot_style"):
         show_frame = frame_col.checkbox("Show plot box", value=True, key=f"{key_prefix}_frame")
         show_major_grid = major_col.checkbox("Major gridlines", value=True, key=f"{key_prefix}_major_grid")
         show_minor_grid = minor_col.checkbox("Minor gridlines", value=False, key=f"{key_prefix}_minor_grid")
+        tick_toggle_cols = st.columns(2)
+        show_major_ticks = tick_toggle_cols[0].checkbox("Major tick marks", value=True, key=f"{key_prefix}_major_ticks")
+        show_minor_ticks = tick_toggle_cols[1].checkbox("Minor tick marks", value=True, key=f"{key_prefix}_minor_ticks")
+        tick_size_cols = st.columns(4)
+        major_tick_length = tick_size_cols[0].slider("Major tick length", 0, 20, 6, key=f"{key_prefix}_major_tick_length")
+        major_tick_width = tick_size_cols[1].slider("Major tick width", 0, 5, 1, key=f"{key_prefix}_major_tick_width")
+        minor_tick_length = tick_size_cols[2].slider("Minor tick length", 0, 15, 3, key=f"{key_prefix}_minor_tick_length")
+        minor_tick_width = tick_size_cols[3].slider("Minor tick width", 0, 4, 1, key=f"{key_prefix}_minor_tick_width")
         edge_col, edge_width_col, marker_size_col, line_width_col = st.columns(4)
         marker_edge = edge_col.color_picker("Marker edge color", "#333333", key=f"{key_prefix}_marker_edge")
         marker_edge_width = edge_width_col.slider("Marker edge width", 0, 4, 1, key=f"{key_prefix}_marker_edge_width")
@@ -122,7 +130,11 @@ def render_plot_style_controls(key_prefix="plot_style"):
         "font": font, "font_size": font_size, "title_size": title_size,
         "aspect_ratio": aspect_ratio,
         "show_frame": show_frame, "show_major_grid": show_major_grid,
-        "show_minor_grid": show_minor_grid, "marker_edge": marker_edge,
+        "show_minor_grid": show_minor_grid,
+        "show_major_ticks": show_major_ticks, "show_minor_ticks": show_minor_ticks,
+        "major_tick_length": major_tick_length, "major_tick_width": major_tick_width,
+        "minor_tick_length": minor_tick_length, "minor_tick_width": minor_tick_width,
+        "marker_edge": marker_edge,
         "marker_edge_width": marker_edge_width, "marker_size": marker_size,
         "line_width": line_width, "error_color": error_color,
         "error_thickness": error_thickness, "error_cap": error_cap,
@@ -141,8 +153,17 @@ def apply_plot_style(figure, style):
         "linewidth": 1,
         "showgrid": style["show_major_grid"],
         "gridcolor": "#D8DDE3",
-        "minor": {"showgrid": style["show_minor_grid"], "gridcolor": "#ECEFF2", "griddash": "dot"},
-        "ticks": "outside",
+        "minor": {
+            "showgrid": style["show_minor_grid"],
+            "gridcolor": "#ECEFF2",
+            "griddash": "dot",
+            "ticks": "outside" if style["show_minor_ticks"] else "",
+            "ticklen": style["minor_tick_length"],
+            "tickwidth": style["minor_tick_width"],
+        },
+        "ticks": "outside" if style["show_major_ticks"] else "",
+        "ticklen": style["major_tick_length"],
+        "tickwidth": style["major_tick_width"],
     }
     figure.update_layout(
         font={"family": style["font"], "size": style["font_size"]},
@@ -152,6 +173,17 @@ def apply_plot_style(figure, style):
         xaxis=axis_style,
         yaxis=axis_style,
     )
+    if any(getattr(trace, "type", None) == "scatterternary" for trace in figure.data):
+        ternary_tick_style = {
+            "ticks": "outside" if style["show_major_ticks"] else "",
+            "ticklen": style["major_tick_length"],
+            "tickwidth": style["major_tick_width"],
+        }
+        figure.update_layout(ternary={
+            "aaxis": ternary_tick_style,
+            "baxis": ternary_tick_style,
+            "caxis": ternary_tick_style,
+        })
     for trace in figure.data:
         if getattr(trace, "type", None) in {"scatter", "scatterternary"} and getattr(trace, "marker", None) is not None:
             trace.marker.update(
