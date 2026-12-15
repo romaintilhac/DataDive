@@ -31,7 +31,7 @@ def add_separate_encoding_legends(
         trace.showlegend = False
 
     trace_type = go.Scatterternary if ternary else go.Scatter
-    for value in color_values:
+    for index, value in enumerate(color_values):
         trace_args = (
             {"a": [None], "b": [None], "c": [None]}
             if ternary else {"x": [None], "y": [None]}
@@ -40,14 +40,15 @@ def add_separate_encoding_legends(
             **trace_args,
             mode="markers",
             name=str(value),
+            legendgroup="datadive_color",
+            legendgrouptitle={"text": f"Color · {color_col}"} if index == 0 else None,
             legend="legend",
             showlegend=True,
             hoverinfo="skip",
             marker={"color": colors.get(str(value), "#4C78A8"), "symbol": "circle", "size": 10},
         ))
 
-    for value in style_values:
-        style_legend = "legend2" if has_color else "legend"
+    for index, value in enumerate(style_values):
         trace_args = (
             {"a": [None], "b": [None], "c": [None]}
             if ternary else {"x": [None], "y": [None]}
@@ -56,20 +57,37 @@ def add_separate_encoding_legends(
             **trace_args,
             mode="markers",
             name=str(value),
-            legend=style_legend,
+            legendgroup="datadive_style",
+            legendgrouptitle={"text": f"Style · {style_col}"} if index == 0 else None,
+            legend="legend",
             showlegend=True,
             hoverinfo="skip",
             marker={"color": "#666666", "symbol": symbols.get(str(value), "circle"), "size": 10},
         ))
 
-    legends = {}
+    legend_rows = 0
+    dummy_traces = []
     if has_color:
-        legends["legend"] = {"title": {"text": f"Color · {color_col}"}, "x": 0.99, "xanchor": "right", "y": 1.0, "bgcolor": "rgba(255,255,255,0.78)"}
-    elif has_style:
-        legends["legend"] = {"title": {"text": f"Style · {style_col}"}, "x": 0.99, "xanchor": "right", "y": 1.0, "bgcolor": "rgba(255,255,255,0.78)"}
-    if has_color and has_style:
-        legends["legend2"] = {"title": {"text": f"Style · {style_col}"}, "x": 0.99, "xanchor": "right", "y": 0.42, "bgcolor": "rgba(255,255,255,0.78)"}
-    figure.update_layout(**legends, margin={"r": 24, "l": 65, "t": 65, "b": 60})
+        color_rows = max(1, (len(color_values) + 4) // 5)
+        legend_rows += color_rows
+        color_group_title = f"Color · {color_col}"
+    else:
+        color_group_title = None
+    if has_style:
+        style_rows = max(1, (len(style_values) + 4) // 5)
+        legend_rows += style_rows
+    else:
+        style_group_title = None
+    bottom_margin = 42 + (legend_rows * 24) + (18 if has_color and has_style else 0)
+    layout_meta = figure.layout.meta if isinstance(figure.layout.meta, dict) else {}
+    layout_meta = {**layout_meta, "datadive_legend_bottom_margin": bottom_margin}
+    figure.update_layout(
+        legend={"title": {"text": ""},
+                "orientation": "h", "x": 0, "xanchor": "left", "y": -0.16,
+                "entrywidth": 110, "entrywidthmode": "pixels", "traceorder": "grouped",
+                "tracegroupgap": 22, "bgcolor": "rgba(255,255,255,0.9)"},
+        meta=layout_meta, margin={"r": 25, "l": 65, "t": 65, "b": bottom_margin},
+    )
     return figure
 
 
@@ -108,9 +126,9 @@ def render_plot_style_controls(key_prefix="plot_style"):
         minor_tick_width = tick_size_cols[3].slider("Minor tick width", 0, 4, 1, key=f"{key_prefix}_minor_tick_width")
         st.markdown("**Canvas and text**")
         aspect_ratio = st.slider(
-            "Aspect ratio (width ÷ height)", 0.5, 2.5, 1.5, 0.1,
+            "Plot area ratio (width ÷ height)", 0.5, 2.5, 1.5, 0.1,
             key=f"{key_prefix}_aspect_ratio",
-            help="Adjust the plot canvas proportions. Wider values produce a shorter plot.",
+            help="1:1 makes the framed plotting area square; the chart reserves extra room for titles, labels, and legends.",
         )
         font_col, size_col, title_size_col = st.columns(3)
         font = font_col.selectbox(
@@ -154,6 +172,18 @@ def apply_plot_style(figure, style):
     """Apply the shared typography, axes, grid, and marker style."""
     if not style or not hasattr(figure, "update_layout"):
         return figure
+    # Migrate figures saved in the current Streamlit session by older code that
+    # placed the style legend outside the figure in a second Plotly legend.
+    raw_layout = figure.to_plotly_json().get("layout", {})
+    old_style_legend = raw_layout.get("legend2")
+    if old_style_legend:
+        style_title = old_style_legend.get("title", {}).get("text", "Style")
+        for trace in figure.data:
+            if getattr(trace, "legend", None) == "legend2":
+                trace.legend = "legend"
+                trace.legendgroup = "datadive_style"
+                trace.legendgrouptitle = {"text": style_title}
+        figure.layout._props.pop("legend2", None)
     axis_style = {
         "layer": "below traces",
         "showline": style["show_frame"],
@@ -174,11 +204,29 @@ def apply_plot_style(figure, style):
         "ticklen": style["major_tick_length"],
         "tickwidth": style["major_tick_width"],
     }
+    layout_meta = figure.layout.meta if isinstance(figure.layout.meta, dict) else {}
+    legend_groups = {}
+    for trace in figure.data:
+        if trace.showlegend is False or getattr(trace, "legend", "legend") == "legend2":
+            continue
+        group = getattr(trace, "legendgroup", "") or "default"
+        legend_groups[group] = legend_groups.get(group, 0) + 1
+    legend_rows = sum((count + 4) // 5 for count in legend_groups.values()) if figure.layout.legend is not None else 0
+    bottom_margin = 60 + (legend_rows * 24)
+    if legend_rows:
+        figure.update_layout(
+            legend={"orientation": "h", "x": 0, "xanchor": "left", "y": -0.16, "entrywidth": 110, "entrywidthmode": "pixels", "traceorder": "grouped"},
+        )
+    layout_meta = {**layout_meta, "datadive_legend_bottom_margin": bottom_margin}
+    left_margin, right_margin, top_margin = 65, 25, 65
+    plot_width = 720 - left_margin - right_margin
+    plot_height = round(plot_width / style["aspect_ratio"])
     figure.update_layout(
         font={"family": style["font"], "size": style["font_size"]},
         title={"font": {"size": style["title_size"]}},
         width=720,
-        height=round(720 / style["aspect_ratio"]),
+        height=plot_height + top_margin + bottom_margin,
+        margin={"l": left_margin, "r": right_margin, "t": top_margin, "b": bottom_margin},
         xaxis=axis_style,
         yaxis=axis_style,
     )
