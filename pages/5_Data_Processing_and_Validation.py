@@ -111,13 +111,37 @@ with st.container(border=True):
         )
     with fill_col:
         numeric_columns = df.select_dtypes(include="number").columns.tolist()
-        fill_columns = st.multiselect(
-            "Numeric columns to fill with their median",
-            numeric_columns,
-            default=[],
-            key="processing_fill_numeric_columns",
+        fill_numeric = st.checkbox(
+            "Fill missing values in selected numeric columns",
+            value=False,
+            key="processing_fill_numeric_enabled",
         )
-        st.caption("Other columns, including metadata, are left unchanged.")
+        if fill_numeric:
+            fill_columns = st.multiselect(
+                "Numeric columns to fill",
+                numeric_columns,
+                default=[],
+                key="processing_fill_numeric_columns",
+            )
+            fill_strategy = st.selectbox(
+                "Fill value",
+                ["Median", "Mean (average)", "Zero", "Custom value per column", "Leave as NA"],
+                key="processing_fill_numeric_strategy",
+                help="The fill applies only to selected columns and only where values are missing.",
+            )
+            custom_fill_values = {}
+            if fill_strategy == "Custom value per column":
+                for column in fill_columns:
+                    custom_fill_values[column] = st.number_input(
+                        f"Fill value for {column}",
+                        value=0.0,
+                        key=f"processing_custom_fill_{column}",
+                    )
+        else:
+            fill_columns = []
+            fill_strategy = "Leave as NA"
+            custom_fill_values = {}
+        st.caption("Text and metadata columns are never changed by this numeric fill task.")
     if st.button("Apply selected cleaning", key="clean_working_result", type="primary"):
         cleaned = df.copy()
         if drop_empty_rows:
@@ -126,9 +150,20 @@ with st.container(border=True):
             cleaned = cleaned.dropna(axis=1, how="all")
         if sample_key != "Keep all rows":
             cleaned = cleaned.drop_duplicates(subset=[sample_key], keep="first")
-        for column in fill_columns:
-            if column in cleaned.columns and cleaned[column].notna().any():
-                cleaned[column] = cleaned[column].fillna(cleaned[column].median())
+        if fill_numeric and fill_strategy != "Leave as NA":
+            for column in fill_columns:
+                if column not in cleaned.columns:
+                    continue
+                if fill_strategy == "Median":
+                    fill_value = cleaned[column].median()
+                elif fill_strategy == "Mean (average)":
+                    fill_value = cleaned[column].mean()
+                elif fill_strategy == "Zero":
+                    fill_value = 0
+                else:
+                    fill_value = custom_fill_values[column]
+                if pd.notna(fill_value):
+                    cleaned[column] = cleaned[column].fillna(fill_value)
         save_working_result(cleaned, f"Working result updated: {len(cleaned):,} rows.")
         st.rerun()
 
@@ -145,7 +180,55 @@ with basic_tab:
     do_eu = basic_options[2].checkbox("Eu anomaly", help="Requires Eu, Sm, and Gd.")
     do_ratios = basic_options[3].checkbox("Element ratios", help="Calculates only ratios whose inputs are present.")
 
-    if st.button("Calculate selected basic parameters", type="primary", key="run_basic_calcs", disabled=not any([do_mg, do_sum_ree, do_eu, do_ratios])):
+    ree_columns = [c for c in ["La", "Ce", "Pr", "Nd", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu"] if c in df.columns]
+    ratio_requirements = {
+        "La/Yb": ["La", "Yb"], "La/Sm": ["La", "Sm"], "Gd/Yb": ["Gd", "Yb"],
+        "Th/U": ["Th", "U"], "Nb/Ta": ["Nb", "Ta"], "Zr/Hf": ["Zr", "Hf"],
+        "(Sr/Nd)PM": ["Sr", "Nd"], "(Ba/La)PM": ["Ba", "La"],
+    }
+    available_pairs = {
+        name: columns for name, columns in ratio_requirements.items()
+        if all(column in df.columns for column in columns)
+    }
+    requested_outputs = []
+    if do_mg and all(column in df.columns for column in ["MgO", "FeO"]):
+        requested_outputs.append("Mg#")
+    if do_sum_ree and ree_columns:
+        requested_outputs.append("ΣREE")
+    if do_eu and all(column in df.columns for column in ["Eu", "Sm", "Gd"]):
+        requested_outputs.append("Eu/Eu*")
+    if do_ratios:
+        requested_outputs.extend(available_pairs)
+    existing_outputs = [column for column in requested_outputs if column in df.columns]
+    collision_action = ""
+    if existing_outputs:
+        st.warning("These calculated column names already exist: " + ", ".join(existing_outputs) + ".")
+        collision_action = st.selectbox(
+            "How should this calculation handle the existing columns?",
+            ["Choose an action", "Replace existing columns", "Create new columns with (calculated)", "Cancel calculation"],
+            key="basic_calculation_collision_action",
+            help="Creating new columns preserves the existing values. A numbered suffix is used if the calculated name already exists too.",
+        )
+
+    def output_column_name(name):
+        if name not in existing_outputs:
+            return name
+        if collision_action == "Create new columns with (calculated)":
+            candidate = f"{name} (calculated)"
+            suffix = 2
+            while candidate in df.columns:
+                candidate = f"{name} (calculated {suffix})"
+                suffix += 1
+            return candidate
+        return name
+
+    def store_calculation(result_frame, name, values):
+        output_name = output_column_name(name)
+        result_frame[output_name] = values
+        return output_name
+
+    collision_unresolved = bool(existing_outputs) and collision_action in ("", "Choose an action", "Cancel calculation")
+    if st.button("Calculate selected basic parameters", type="primary", key="run_basic_calcs", disabled=not any([do_mg, do_sum_ree, do_eu, do_ratios]) or collision_unresolved):
         result = df.copy()
         failures = []
         completed = []
@@ -155,10 +238,8 @@ with basic_tab:
             if problem:
                 failures.append(f"Mg#: {problem}")
             else:
-                result["Mg#"] = calculator.calculate_mg_number(inputs)
-                completed.append("Mg#")
+                completed.append(store_calculation(result, "Mg#", calculator.calculate_mg_number(inputs)))
 
-        ree_columns = [c for c in ["La", "Ce", "Pr", "Nd", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu"] if c in df.columns]
         if do_sum_ree:
             if not ree_columns:
                 failures.append("ΣREE: no REE measurement columns are present.")
@@ -167,27 +248,16 @@ with basic_tab:
                 if problem:
                     failures.append(f"ΣREE: {problem}")
                 else:
-                    result["ΣREE"] = calculator.calculate_sum_ree(inputs)
-                    completed.append("ΣREE")
+                    completed.append(store_calculation(result, "ΣREE", calculator.calculate_sum_ree(inputs)))
 
         if do_eu:
             inputs, problem = numeric_inputs(df, ["Eu", "Sm", "Gd"])
             if problem:
                 failures.append(f"Eu anomaly: {problem}")
             else:
-                result["Eu/Eu*"] = calculator.calculate_eu_anomaly(inputs)
-                completed.append("Eu/Eu*")
+                completed.append(store_calculation(result, "Eu/Eu*", calculator.calculate_eu_anomaly(inputs)))
 
-        ratio_requirements = {
-            "La/Yb": ["La", "Yb"], "La/Sm": ["La", "Sm"], "Gd/Yb": ["Gd", "Yb"],
-            "Th/U": ["Th", "U"], "Nb/Ta": ["Nb", "Ta"], "Zr/Hf": ["Zr", "Hf"],
-            "(Sr/Nd)PM": ["Sr", "Nd"], "(Ba/La)PM": ["Ba", "La"],
-        }
         if do_ratios:
-            available_pairs = {
-                name: columns for name, columns in ratio_requirements.items()
-                if all(column in df.columns for column in columns)
-            }
             if not available_pairs:
                 failures.append("Element ratios: no supported ratio has all of its input columns.")
             else:
@@ -198,8 +268,7 @@ with basic_tab:
                 else:
                     calculated = calculator.calculate_ratios(inputs)
                     produced = [name for name in available_pairs if name in calculated.columns]
-                    result[produced] = calculated[produced]
-                    completed.extend(produced)
+                    completed.extend(store_calculation(result, name, calculated[name]) for name in produced)
                     skipped = [name for name in ratio_requirements if name not in available_pairs]
                     if skipped:
                         st.info("Skipped ratios missing their own inputs: " + ", ".join(skipped))
@@ -380,25 +449,30 @@ if has_working_result:
         )
         output_name = selected_name
 
-    if st.button("Save result to library", type="primary", key=f"save_processed_dataset_{source_token}", disabled=not confirmed):
-        metadata_columns = source_dataset.get("metadata_columns", [])
-        if save_mode == "A new dataset":
-            saved_name = register_dataset(
-                processed_df, output_name.strip(), f"Processed from {selected_name}",
-                metadata_columns=metadata_columns,
-            )
-            st.success(f"Saved **{saved_name}** to the dataset library.")
-        else:
-            replace_dataset(selected_name, processed_df, metadata_columns=metadata_columns)
-            st.session_state.processed_data = processed_df.copy()
-            st.success(f"Replaced **{selected_name}** in the dataset library.")
+    save_col, download_col = st.columns(2)
+    with save_col:
+        if st.button(
+            "Save result to library", type="primary", key=f"save_processed_dataset_{source_token}",
+            disabled=not confirmed, use_container_width=True,
+        ):
+            metadata_columns = source_dataset.get("metadata_columns", [])
+            if save_mode == "A new dataset":
+                saved_name = register_dataset(
+                    processed_df, output_name.strip(), f"Processed from {selected_name}",
+                    metadata_columns=metadata_columns,
+                )
+                st.success(f"Saved **{saved_name}** to the dataset library.")
+            else:
+                replace_dataset(selected_name, processed_df, metadata_columns=metadata_columns)
+                st.session_state.processed_data = processed_df.copy()
+                st.success(f"Replaced **{selected_name}** in the dataset library.")
 
-    download_col, _ = st.columns([1, 2])
     with download_col:
         csv = data_processor.export_data(processed_df, "processed_data.csv", "csv")
         st.download_button(
             "Download working result (CSV)", data=csv,
             file_name=f"{selected_name}_processed.csv", mime="text/csv",
+            use_container_width=True,
         )
 else:
     st.info("Run a calculation to create a working result. The selected library dataset remains unchanged until you save or replace it.")
