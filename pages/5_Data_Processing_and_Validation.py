@@ -13,6 +13,8 @@ from utils.dataset_registry import (
     register_dataset,
     replace_dataset,
 )
+from utils.data_status_ui import render_current_data_status
+from utils.dataset_library_ui import render_dataset_library
 from utils.navigation import render_page_intro, render_sidebar_navigation
 from utils.pyrolite_integration import PyroliteAnalyzer
 
@@ -91,16 +93,9 @@ calculator = st.session_state.setdefault("calculator", GeochemicalCalculator())
 data_processor = st.session_state.setdefault("data_processor", DataProcessor())
 pyrolite_analyzer = st.session_state.setdefault("pyrolite_analyzer", PyroliteAnalyzer())
 
-with st.expander("Dataset overview", expanded=False):
-    overview = st.columns(4)
-    overview[0].metric("Rows", f"{len(df):,}")
-    overview[1].metric("Columns", f"{len(df.columns):,}")
-    overview[2].metric("Missing cells", f"{int(df.isna().sum().sum()):,}")
-    overview[3].metric("Numeric columns", f"{len(df.select_dtypes(include=['number']).columns):,}")
-    st.dataframe(df.head(8), use_container_width=True, hide_index=True)
-
-with st.expander("Clean this working result", expanded=False):
-    st.caption("Cleaning affects the current working result. Save it as a new library dataset or replace the source below when ready.")
+st.header("Clean working result")
+st.caption("Cleaning affects the current working result. Save it as a new library dataset or replace the source below when ready.")
+with st.container(border=True):
     clean_col, fill_col = st.columns(2)
     with clean_col:
         drop_empty_rows = st.checkbox("Drop rows with no values", value=False, key="processing_drop_empty_rows")
@@ -137,6 +132,7 @@ with st.expander("Clean this working result", expanded=False):
         save_working_result(cleaned, f"Working result updated: {len(cleaned):,} rows.")
         st.rerun()
 
+st.header("Calculations and normalization")
 basic_tab, isotope_tab, norm_tab = st.tabs(
     ["Basic calculations", "Isotope calculations", "Normalization"]
 )
@@ -349,9 +345,21 @@ with norm_tab:
             for failure in failures:
                 st.warning(failure)
 
-if st.session_state.get("processing_source_name") == selected_name and st.session_state.get("processed_data") is not None:
-    processed_df = st.session_state.processed_data.copy()
-    st.divider()
+has_working_result = (
+    st.session_state.get("processing_source_name") == selected_name
+    and st.session_state.get("processed_data") is not None
+)
+processed_df = (
+    st.session_state.processed_data.copy()
+    if has_working_result else df.copy()
+)
+
+st.divider()
+render_current_data_status(processed_df)
+with st.expander("Preview current working dataset", expanded=True):
+    st.dataframe(processed_df.head(30), use_container_width=True, hide_index=True)
+
+if has_working_result:
     st.subheader("Save working result")
     source_token = hashlib.sha1(selected_name.encode("utf-8")).hexdigest()[:10]
     save_mode = st.radio(
@@ -392,6 +400,7 @@ if st.session_state.get("processing_source_name") == selected_name and st.sessio
             "Download working result (CSV)", data=csv,
             file_name=f"{selected_name}_processed.csv", mime="text/csv",
         )
-    st.dataframe(processed_df.head(12), use_container_width=True, hide_index=True)
 else:
     st.info("Run a calculation to create a working result. The selected library dataset remains unchanged until you save or replace it.")
+
+render_dataset_library()

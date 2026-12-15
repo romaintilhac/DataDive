@@ -18,7 +18,7 @@ Open the local address printed in the terminal. The first run installs the pinne
 1. Open **Data Upload** to load CSV or Excel files.
 2. Open **Composition Library** to inspect bundled reference compositions or import a cited CSV table. Map the sample name and reference columns, choose the material type, and mark metadata such as lithology or locality.
 3. Validate the import, then save it as a personal library or send its records to DataDive analysis.
-4. Open **Visualizations** for scatter, Harker, REE, classification, and custom ternary plots. Scatter plots support editable axis labels and per-group colors.
+4. Open **Plots & diagrams** for scatter, Harker, REE, classification, and custom ternary plots. Scatter plots support editable axis labels and per-group colors.
 
 Personal libraries use the existing M3G data directory at `~/.m3g/`, so DataDive can reopen libraries created by the standalone M3G project. Imported source files are not changed. The bundled comparison tables in the legacy upload page are teaching examples. Live PetDB, EarthChem, GEOROC, and GeoReM connectors are still planned and are not represented as working searches.
 

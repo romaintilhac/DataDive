@@ -9,6 +9,7 @@ import streamlit as st
 from streamlit.components.v1 import declare_component
 
 from m3g import CompositionDatabase
+from utils.data_status_ui import render_current_data_status
 from utils.dataset_registry import ensure_dataset_registry, register_dataset, replace_dataset
 
 _mapping_table = declare_component(
@@ -320,9 +321,6 @@ def render_dataset_import_mapping():
         rename_map[sample_column] = "Sample"
     output = output.rename(columns=rename_map)
 
-    with st.expander("Preview mapped dataset", expanded=False):
-        st.dataframe(output.head(20), use_container_width=True, hide_index=True)
-
     numeric_valid = True
     for column in variable_renames.values():
         if column in output.columns:
@@ -332,10 +330,16 @@ def render_dataset_import_mapping():
                 numeric_valid = False
                 st.error(f"Measurement column {column!r} contains non-numeric values. Edit those values or classify the column as metadata.")
 
+    render_current_data_status(output)
+    with st.expander("Preview mapped dataset", expanded=True):
+        st.dataframe(output.head(30), use_container_width=True, hide_index=True)
+
+    st.markdown("**Save mapping result**")
     save_mode = st.radio(
         "Save mapping result",
         ["Save as a new dataset", "Replace source dataset"],
         horizontal=True,
+        label_visibility="collapsed",
         key=f"dataset_mapping_save_mode_{token}",
     )
     confirmed_replace = save_mode == "Save as a new dataset"
@@ -353,35 +357,51 @@ def render_dataset_import_mapping():
             key=f"confirm_dataset_mapping_replace_{token}",
         )
 
-    if st.button(
+    download_col, save_col = st.columns(2)
+    with download_col:
+        st.download_button(
+            "Download mapped dataset",
+            output.to_csv(index=False).encode("utf-8"),
+            file_name=f"{dataset_name.strip().replace(' ', '_') or 'mapped_dataset'}.csv",
+            mime="text/csv",
+            key=f"download_mapped_dataset_{token}",
+            use_container_width=True,
+            disabled=bool(duplicate_targets) or bool(blank_targets) or not numeric_valid or not retained_sources,
+        )
+    with save_col:
+        save_clicked = st.button(
             "Add mapped dataset to library" if save_mode == "Save as a new dataset" else "Replace source dataset",
             type="primary",
             use_container_width=True,
             key=f"commit_dataset_import_{token}",
-            disabled=bool(duplicate_targets) or bool(blank_targets) or not numeric_valid or not retained_sources or not confirmed_replace,
-        ):
-            mapped_metadata = [metadata_renames[column] for column in metadata_columns]
-            if sample_column != "None":
-                mapped_metadata.append("Sample")
-            if save_mode == "Save as a new dataset":
-                actual_name = register_dataset(
-                    output,
-                    dataset_name,
-                    pending.get("source", ""),
-                    metadata_columns=mapped_metadata,
-                )
-                action = "Added"
-            else:
-                actual_name = replace_dataset(
-                    source_name,
-                    output,
-                    metadata_columns=mapped_metadata,
-                )
-                action = "Replaced"
-            st.session_state.last_saved_dataset_import_signature = pending.get("signature")
-            st.session_state.dataset_query_scope = actual_name
-            st.session_state.dataset_import_success_message = (
-                f"{action} **{actual_name}** with {len(output):,} rows and {len(output.columns):,} mapped columns."
+            disabled=(
+                bool(duplicate_targets) or bool(blank_targets) or not numeric_valid
+                or not retained_sources or not confirmed_replace or not dataset_name.strip()
+            ),
+        )
+    if save_clicked:
+        mapped_metadata = [metadata_renames[column] for column in metadata_columns]
+        if sample_column != "None":
+            mapped_metadata.append("Sample")
+        if save_mode == "Save as a new dataset":
+            actual_name = register_dataset(
+                output,
+                dataset_name,
+                pending.get("source", ""),
+                metadata_columns=mapped_metadata,
             )
-            st.session_state.pop("pending_dataset_import", None)
-            st.rerun()
+            action = "Added"
+        else:
+            actual_name = replace_dataset(
+                source_name,
+                output,
+                metadata_columns=mapped_metadata,
+            )
+            action = "Replaced"
+        st.session_state.last_saved_dataset_import_signature = pending.get("signature")
+        st.session_state.dataset_query_scope = actual_name
+        st.session_state.dataset_import_success_message = (
+            f"{action} **{actual_name}** with {len(output):,} rows and {len(output.columns):,} mapped columns."
+        )
+        st.session_state.pop("pending_dataset_import", None)
+        st.rerun()

@@ -5,6 +5,7 @@ import hashlib
 import pandas as pd
 import streamlit as st
 
+from utils.data_status_ui import render_current_data_status
 from utils.dataset_registry import ensure_dataset_registry, register_dataset
 
 
@@ -226,10 +227,12 @@ def render_dataset_query():
     st.session_state._query_result_cache = filtered_df.copy()
     st.session_state._query_scope_cache = scope
     st.success(f"Query result: {len(filtered_df):,} of {len(source_df):,} rows")
+    render_current_data_status(filtered_df)
     with st.expander("Preview matching rows", expanded=True):
         st.dataframe(filtered_df.head(30), use_container_width=True, hide_index=True)
 
     query_name_key = f"query_result_name_{hashlib.sha1(scope.encode('utf-8')).hexdigest()[:10]}"
+    st.markdown("**Save query result**")
     query_name = st.text_input("Name this query subdataset", value=f"{scope} — query result", key=query_name_key)
     download_col, save_col = st.columns(2)
     with download_col:
@@ -242,7 +245,11 @@ def render_dataset_query():
             use_container_width=True,
         )
     with save_col:
-        if st.button("Save query result as a dataset", type="primary", key="save_query_result_dataset", use_container_width=True):
+        if st.button(
+            "Save query result as a dataset", type="primary",
+            key="save_query_result_dataset", use_container_width=True,
+            disabled=not query_name.strip(),
+        ):
             saved_name = register_dataset(
                 filtered_df.copy(),
                 query_name,

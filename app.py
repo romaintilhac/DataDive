@@ -16,7 +16,7 @@ navigation = st.navigation(
             st.Page("pages/6_Data_Query.py", title="6. Data query", icon="🔎"),
         ],
         "Visualize": [
-            st.Page("pages/7_Visualizations.py", title="7. Visualizations", icon="📊"),
+            st.Page("pages/7_Visualizations.py", title="7. Plots & diagrams", icon="📊"),
             st.Page("pages/8_Statistical_Analysis.py", title="8. Statistical analysis", icon="📈"),
         ],
         "Documentation": [

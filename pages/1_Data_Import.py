@@ -7,6 +7,7 @@ import hashlib
 from utils.data_processing import DataProcessor
 from utils.multi_file_loader import MultiFileLoader
 from utils.dataset_library_ui import render_dataset_library
+from utils.data_status_ui import render_current_data_status
 from utils.dataset_import_ui import prepare_imported_dataframe, render_raw_dataset_save
 
 
@@ -235,21 +236,7 @@ if 'multi_file_summary' in st.session_state:
 
 # Display current data status
 if st.session_state.main_data is not None:
-    st.header("📊 Current Data Status")
-
-    df = st.session_state.main_data
-
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.metric("Total Samples", len(df))
-    with col2:
-        st.metric("Total Columns", len(df.columns))
-    with col3:
-        if 'Sample' in df.columns:
-            st.metric("Unique Samples", df['Sample'].nunique())
-    with col4:
-        if 'Lithology' in df.columns:
-            st.metric("Lithologies", df['Lithology'].nunique())
+    render_current_data_status(st.session_state.main_data)
 
 
 

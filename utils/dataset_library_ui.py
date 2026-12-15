@@ -107,7 +107,7 @@ def render_dataset_library():
     selected_main = st.selectbox(
         "Main analysis dataset", dataset_names, index=dataset_names.index(current_main),
         key="main_dataset_selector", on_change=_activate_selected_main_dataset,
-        help="This dataset is used by Data Processing and as the primary dataset in Visualizations and Statistics.",
+        help="This dataset is used by Data Processing and as the primary dataset in Plots & diagrams and Statistical analysis.",
     )
     if selected_main != st.session_state.get("main_dataset_name"):
         activate_main_dataset(selected_main)

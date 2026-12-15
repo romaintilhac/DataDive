@@ -51,7 +51,7 @@ categories = [
         "Visualize",
         VISUALIZE_COLOR,
         [
-            ("7. Visualizations", "Explore plots, groups, colors, marker styles, and axes.", "pages/7_Visualizations.py", "📊"),
+            ("7. Plots & diagrams", "Explore geochemical plots, categories, colors, marker styles, and axes.", "pages/7_Visualizations.py", "📊"),
             ("8. Statistical analysis", "Run statistical analyses on a selected library dataset.", "pages/8_Statistical_Analysis.py", "📈"),
         ],
     ),

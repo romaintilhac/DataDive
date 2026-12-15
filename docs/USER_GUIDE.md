@@ -10,7 +10,7 @@ DataDive is a modular workspace for exploring geochemical data. Each workflow mo
 4. **Data mapping** — Choose a library dataset, identify its sample column, classify metadata and measurements, edit values, then either save a mapped copy or confirm replacing the source.
 5. **Data processing** — Choose a dataset, review validation, run calculations or transformations, and either save a processed copy or confirm replacing the selected dataset.
 6. **Data query** — Filter one dataset or the whole library. Filters combine with AND or OR. Save the result as a named subdataset.
-7. **Visualizations** — Choose a dataset, select axes and plot type, and group metadata with color and marker style controls.
+7. **Plots & diagrams** — Choose a dataset, select axes and plot type, and group metadata with color and marker style controls.
 8. **Statistical analysis** — Choose a dataset and run summary, correlation, hypothesis, or multivariate analyses.
 
 ## Managing your dataset library

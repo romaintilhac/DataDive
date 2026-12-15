@@ -61,7 +61,7 @@ def render_sidebar_navigation():
         st.page_link("pages/6_Data_Query.py", label="6. Data query", icon="🔎")
 
         st.markdown(f'<div style="display:block;width:100%;box-sizing:border-box;background:{VISUALIZE_COLOR};color:#fff;padding:8px 10px;margin:22px 0 8px;border-radius:4px;font-weight:700;">Visualize</div>', unsafe_allow_html=True)
-        st.page_link("pages/7_Visualizations.py", label="7. Visualizations", icon="📊")
+        st.page_link("pages/7_Visualizations.py", label="7. Plots & diagrams", icon="📊")
         st.page_link("pages/8_Statistical_Analysis.py", label="8. Statistical analysis", icon="📈")
 
         st.markdown("#### Documentation")

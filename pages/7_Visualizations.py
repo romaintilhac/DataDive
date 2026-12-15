@@ -1,5 +1,6 @@
 import streamlit as st
 from utils.navigation import render_page_intro, render_sidebar_navigation
+from utils.data_status_ui import render_current_data_status
 
 render_sidebar_navigation()
 import pandas as pd
@@ -19,7 +20,7 @@ if "main_data" not in st.session_state:
 if "processed_data" not in st.session_state:
     st.session_state.processed_data = None
 
-st.title("7. Visualizations")
+st.title("7. Plots & diagrams")
 render_page_intro("Select a library dataset and build common geochemical plots with editable axes, category colors, and marker styles. Use metadata fields to define groups.")
 
 dataset_library = ensure_dataset_registry()
@@ -222,20 +223,7 @@ if pyrolite_available:
 else:
     st.warning("⚠️ Pyrolite not available - Using standard analysis functions")
 
-# Data overview
-st.header("📋 Data Overview")
-
-col1, col2, col3, col4 = st.columns(4)
-with col1:
-    st.metric("Total Samples", len(df))
-with col2:
-    st.metric("Total Columns", len(df.columns))
-with col3:
-    if 'Sample' in df.columns:
-        st.metric("Unique Samples", df['Sample'].nunique())
-with col4:
-    if 'Lithology' in df.columns:
-        st.metric("Lithologies", df['Lithology'].nunique())
+render_current_data_status(df)
 
 # Visualization tabs
 tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["Scatter Plots", "Geochemical Plots", "Statistical Plots", "Classification", "Pyrolite Enhanced", "Custom Plots"])

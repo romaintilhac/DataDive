@@ -1,6 +1,8 @@
 """Statistical analysis renderer for the unified Explore and Analyze page."""
 
 import streamlit as st
+
+from utils.data_status_ui import render_current_data_status
 import pandas as pd
 import numpy as np
 import plotly.express as px
@@ -45,20 +47,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         df = st.session_state.main_data.copy()
         st.info("📋 Using raw data - consider processing data first for additional analysis options")
 
-    # Data overview
-    st.header("📋 Data Overview")
-
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.metric("Total Samples", len(df))
-    with col2:
-        st.metric("Numeric Columns", len(df.select_dtypes(include=[np.number]).columns))
-    with col3:
-        if 'Sample' in df.columns:
-            st.metric("Unique Samples", df['Sample'].nunique())
-    with col4:
-        if 'Lithology' in df.columns:
-            st.metric("Lithologies", df['Lithology'].nunique())
+    render_current_data_status(df)
 
     # Get numeric and categorical columns
     numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()

@@ -59,7 +59,7 @@ Preferred communication style: Simple, everyday language.
 - Normalization procedures
 - Enhanced column reordering with intelligent suffix handling
 
-### 7. Visualizations (`pages/7_Visualizations.py`)
+### 7. Plots & diagrams (`pages/7_Visualizations.py`)
 - Interactive plotting with Plotly
 - Geochemical classification diagrams
 - Enhanced REE spider diagrams with proper formatting
