@@ -9,6 +9,7 @@ from .dataset_registry import (
     activate_main_dataset,
     ensure_dataset_registry,
     local_dataset_library_path,
+    remove_dataset,
     reset_dataset_library_locally,
     save_dataset_library_locally,
     serialize_dataset_library,
@@ -23,7 +24,7 @@ def render_library_persistence_controls():
     """Save or reset the session library stored on this app's host machine."""
     library = ensure_dataset_registry()
     path = local_dataset_library_path()
-    st.subheader("Save library across sessions")
+    st.subheader("Save library")
     render_page_intro(
         "Save the current dataset library on this computer. DataDive will reload it automatically "
         "the next time a new app session starts. For a hosted app, this file is on the server and is shared "
@@ -90,7 +91,7 @@ def render_library_persistence_controls():
 def render_dataset_library():
     """Show named datasets, analysis/comparison roles, and per-dataset previews."""
     st.divider()
-    st.header("Dataset library and preview")
+    st.subheader("Dataset library and preview")
     dataset_library = ensure_dataset_registry()
     dataset_names = list(dataset_library)
     if not dataset_names:
@@ -141,9 +142,22 @@ def render_dataset_library():
         with st.expander(f"{name} · {role} · {len(item['data']):,} records"):
             if item.get("filename"):
                 st.caption(f"Imported from: {item['filename']}")
+            if item.get("source") == "Bundled M3G shipped reference database":
+                st.caption(
+                    "Bundled with DataDive and available in the shared dataset library. "
+                    "Removing it here does not change the original M3G database; save the library "
+                    "afterward to keep it removed across sessions."
+                )
             st.dataframe(item["data"].head(20), use_container_width=True, hide_index=True)
             st.download_button(
                 f"Download {name}", item["data"].to_csv(index=False).encode("utf-8"),
                 file_name=f"{name.strip().replace(' ', '_')}.csv", mime="text/csv",
                 key=f"download_dataset_{name}",
             )
+            if item.get("source") == "Bundled M3G shipped reference database":
+                if st.button(
+                    "Remove shipped M3G dataset from library",
+                    key="remove_shipped_m3g_dataset",
+                ):
+                    remove_dataset(name)
+                    st.rerun()

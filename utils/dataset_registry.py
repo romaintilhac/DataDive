@@ -13,6 +13,8 @@ import streamlit as st
 
 
 LIBRARY_FORMAT_VERSION = 1
+SHIPPED_M3G_DATASET_NAME = "M3G Shipped Reference"
+SHIPPED_M3G_DATASET_SOURCE = "Bundled M3G shipped reference database"
 
 
 def local_dataset_library_path() -> Path:
@@ -27,6 +29,7 @@ def serialize_dataset_library(library: dict | None = None) -> bytes:
     manifest = {
         "format_version": LIBRARY_FORMAT_VERSION,
         "library_name": st.session_state.get("dataset_library_name", "My DataDive library"),
+        "removed_default_datasets": st.session_state.get("removed_default_datasets", []),
         "datasets": [],
     }
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -48,7 +51,7 @@ def serialize_dataset_library(library: dict | None = None) -> bytes:
     return output.getvalue()
 
 
-def _read_dataset_library(path: Path) -> tuple[dict, str]:
+def _read_dataset_library(path: Path) -> tuple[dict, str, list[str]]:
     """Read a saved library archive without loading executable objects."""
     datasets = {}
     with zipfile.ZipFile(path, "r") as archive:
@@ -74,7 +77,29 @@ def _read_dataset_library(path: Path) -> tuple[dict, str]:
                     if column in data.columns
                 ],
             }
-    return datasets, str(manifest.get("library_name") or "My DataDive library")
+    removed_defaults = manifest.get("removed_default_datasets", [])
+    return (
+        datasets,
+        str(manifest.get("library_name") or "My DataDive library"),
+        [name for name in removed_defaults if isinstance(name, str)],
+    )
+
+
+def _shipped_m3g_dataset() -> tuple[pd.DataFrame, list[str]]:
+    """Load the packaged M3G reference table as an analysis-ready dataset."""
+    from importlib import resources
+    from m3g import CompositionDatabase
+
+    data_dir = Path(str(resources.files("m3g").joinpath("data")))
+    database = CompositionDatabase(
+        data_dir / "reference_compositions.csv",
+        data_dir / "variable_definitions.csv",
+    )
+    data = database.df.rename(columns={"name": "Sample"}).copy()
+    metadata = ["Sample", "type", "reference"] + [
+        column for column in database.metadata_columns if column in data.columns
+    ]
+    return data, list(dict.fromkeys(column for column in metadata if column in data.columns))
 
 
 def save_dataset_library_locally() -> Path:
@@ -101,7 +126,9 @@ def reset_dataset_library_locally() -> None:
         st.session_state.pop(key, None)
     st.session_state["comparison_dataset_names"] = []
     st.session_state["dataset_library_name"] = "My DataDive library"
+    st.session_state["removed_default_datasets"] = []
     st.session_state["_dataset_library_autoload_attempted"] = True
+    st.session_state["_shipped_m3g_seed_attempted"] = False
 
 
 def _infer_metadata_columns(data: pd.DataFrame) -> list[str]:
@@ -120,14 +147,16 @@ def _infer_metadata_columns(data: pd.DataFrame) -> list[str]:
 def ensure_dataset_registry() -> dict:
     """Initialize the library and migrate a pre-existing active dataset once."""
     library = st.session_state.setdefault("dataset_library", {})
+    st.session_state.setdefault("removed_default_datasets", [])
     if not st.session_state.get("_dataset_library_autoload_attempted"):
         st.session_state["_dataset_library_autoload_attempted"] = True
         saved_path = local_dataset_library_path()
         if not library and saved_path.is_file():
             try:
-                saved_library, saved_name = _read_dataset_library(saved_path)
+                saved_library, saved_name, removed_defaults = _read_dataset_library(saved_path)
                 library.update(saved_library)
                 st.session_state["dataset_library_name"] = saved_name
+                st.session_state["removed_default_datasets"] = removed_defaults
             except Exception as exc:
                 st.session_state["dataset_library_load_error"] = str(exc)
     st.session_state.setdefault("dataset_library_name", "My DataDive library")
@@ -150,6 +179,21 @@ def ensure_dataset_registry() -> dict:
                 item["metadata_columns"] = _infer_metadata_columns(data)
             else:
                 item["metadata_columns"] = [column for column in metadata if column in data.columns]
+
+    if not st.session_state.get("_shipped_m3g_seed_attempted"):
+        st.session_state["_shipped_m3g_seed_attempted"] = True
+        removed_defaults = st.session_state.get("removed_default_datasets", [])
+        if SHIPPED_M3G_DATASET_NAME not in library and SHIPPED_M3G_DATASET_NAME not in removed_defaults:
+            try:
+                data, metadata = _shipped_m3g_dataset()
+                library[SHIPPED_M3G_DATASET_NAME] = {
+                    "data": data,
+                    "source": SHIPPED_M3G_DATASET_SOURCE,
+                    "filename": "",
+                    "metadata_columns": metadata,
+                }
+            except Exception as exc:
+                st.session_state["shipped_m3g_load_error"] = str(exc)
     active_name = st.session_state.get("main_dataset_name")
     active_data = st.session_state.get("main_data")
     if active_name in library and isinstance(active_data, pd.DataFrame):
@@ -181,7 +225,11 @@ def register_dataset(
         "filename": filename,
         "metadata_columns": [column for column in metadata if column in data.columns],
     }
-    if not st.session_state.get("main_dataset_name"):
+    active_entry = library.get(st.session_state.get("main_dataset_name"), {})
+    if (
+        not st.session_state.get("main_dataset_name")
+        or active_entry.get("source") == SHIPPED_M3G_DATASET_SOURCE
+    ):
         st.session_state.main_dataset_name = actual
         activate_main_dataset(actual)
     return actual
@@ -228,6 +276,11 @@ def activate_main_dataset(name: str) -> None:
 
 def remove_dataset(name: str) -> None:
     library = ensure_dataset_registry()
+    item = library.get(name, {})
+    if item.get("source") == SHIPPED_M3G_DATASET_SOURCE:
+        removed_defaults = st.session_state.setdefault("removed_default_datasets", [])
+        if name not in removed_defaults:
+            removed_defaults.append(name)
     library.pop(name, None)
     st.session_state.comparison_dataset_names = [
         item for item in st.session_state.comparison_dataset_names if item != name

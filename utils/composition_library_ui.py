@@ -137,7 +137,7 @@ def render_composition_library():
         except Exception as exc:
             st.error(f"Could not open database: {exc}")
 
-    st.markdown("#### Create and maintain local M3G libraries")
+    st.subheader("Create and maintain local M3G libraries")
     if bundled is not None:
         st.caption("The shipped original is read-only. These controls create local or personal copies; database updates are validated and backed up.")
         built_in_col, personal_col, default_col = st.columns(3)
