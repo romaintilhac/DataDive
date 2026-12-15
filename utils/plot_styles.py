@@ -219,12 +219,12 @@ def apply_plot_style(figure, style):
         )
     layout_meta = {**layout_meta, "datadive_legend_bottom_margin": bottom_margin}
     left_margin, right_margin, top_margin = 65, 25, 65
-    plot_width = 720 - left_margin - right_margin
+    plot_width = 680 - left_margin - right_margin
     plot_height = round(plot_width / style["aspect_ratio"])
     figure.update_layout(
         font={"family": style["font"], "size": style["font_size"]},
         title={"font": {"size": style["title_size"]}},
-        width=720,
+        width=680,
         height=plot_height + top_margin + bottom_margin,
         margin={"l": left_margin, "r": right_margin, "t": top_margin, "b": bottom_margin},
         xaxis=axis_style,

@@ -505,7 +505,7 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs(["Scatter Plots", "Geochemical Plots", "C
 with tab1:
     st.subheader("🔍 Scatter Plots and Correlations")
     
-    col1 = st.container()
+    col1, col2 = st.columns([0.8, 2.2])
     
     with col1:
         st.write("**Plot Settings:**")
@@ -632,17 +632,18 @@ with tab1:
                 else:
                     st.warning("No rows have three non-negative numeric components available for a ternary plot.")
     
-    if 'current_plot' in st.session_state:
-        st.plotly_chart(st.session_state.current_plot, use_container_width=False, key="visual_current_scatter")
-    else:
-        st.info("Configure plot settings and click 'Create Scatter Plot'")
+    with col2:
+        if 'current_plot' in st.session_state:
+            st.plotly_chart(st.session_state.current_plot, use_container_width=False, key="visual_current_scatter")
+        else:
+            st.info("Configure plot settings and click 'Create Scatter Plot'")
     
 with tab2:
     st.subheader("🧪 Geochemical Plots")
     # REE Spider Plot
     st.subheader("🕷️ REE Spider Diagram")
     
-    col1 = st.container()
+    col1, col2 = st.columns([0.8, 2.2])
     
     with col1:
         st.write("**REE Spider Settings:**")
@@ -658,15 +659,16 @@ with tab2:
             fig = _apply_element_error_bars(fig, df, reference_values, ree_error_settings)
             _record_plot(fig, "REE spider plot", "ree_plot")
     
-    if 'ree_plot' in st.session_state:
-        st.plotly_chart(st.session_state.ree_plot, use_container_width=False, key="visual_ree_spider")
-    else:
-        st.info("Configure REE spider settings and click 'Create REE Spider Plot'")
+    with col2:
+        if 'ree_plot' in st.session_state:
+            st.plotly_chart(st.session_state.ree_plot, use_container_width=False, key="visual_ree_spider")
+        else:
+            st.info("Configure REE spider settings and click 'Create REE Spider Plot'")
     
     # Multi-element Plot
     st.subheader("🌐 Multi-element Plot")
     
-    col1 = st.container()
+    col1, col2 = st.columns([0.8, 2.2])
     
     with col1:
         st.write("**Multi-element Settings:**")
@@ -691,10 +693,11 @@ with tab2:
             else:
                 st.error("Please select at least one element")
     
-    if 'multi_plot' in st.session_state:
-        st.plotly_chart(st.session_state.multi_plot, use_container_width=False, key="visual_multi_element")
-    else:
-        st.info("Configure multi-element settings and click 'Create Multi-element Plot'")
+    with col2:
+        if 'multi_plot' in st.session_state:
+            st.plotly_chart(st.session_state.multi_plot, use_container_width=False, key="visual_multi_element")
+        else:
+            st.info("Configure multi-element settings and click 'Create Multi-element Plot'")
 
 with tab3:
     st.subheader("🎯 Classification Diagrams")
@@ -702,7 +705,7 @@ with tab3:
     # TAS diagram
     st.subheader("🌋 TAS Diagram")
     
-    col1 = st.container()
+    col1, col2 = st.columns([0.8, 2.2])
     
     with col1:
         st.write("**TAS Diagram Settings:**")
@@ -726,15 +729,16 @@ with tab3:
         else:
             st.error("❌ Required columns missing: SiO2, Na2O, K2O")
     
-    if 'tas_plot' in st.session_state:
-        st.plotly_chart(st.session_state.tas_plot, use_container_width=False, key="visual_tas")
-    else:
-        st.info("Configure TAS diagram settings and click 'Create TAS Diagram'")
+    with col2:
+        if 'tas_plot' in st.session_state:
+            st.plotly_chart(st.session_state.tas_plot, use_container_width=False, key="visual_tas")
+        else:
+            st.info("Configure TAS diagram settings and click 'Create TAS Diagram'")
     
     # AFM diagram
     st.subheader("🔺 AFM Diagram")
     
-    col1 = st.container()
+    col1, col2 = st.columns([0.8, 2.2])
     
     with col1:
         st.write("**AFM Diagram Settings:**")
@@ -768,10 +772,11 @@ with tab3:
         else:
             st.error("❌ Required columns missing: Na2O, K2O, FeO, MgO")
     
-    if 'afm_plot' in st.session_state:
-        st.plotly_chart(st.session_state.afm_plot, use_container_width=False, key="visual_afm")
-    else:
-        st.info("Configure AFM diagram settings and click 'Create AFM Diagram'")
+    with col2:
+        if 'afm_plot' in st.session_state:
+            st.plotly_chart(st.session_state.afm_plot, use_container_width=False, key="visual_afm")
+        else:
+            st.info("Configure AFM diagram settings and click 'Create AFM Diagram'")
 
 with tab4:
     st.subheader("🔬 Pyrolite Enhanced Analysis")
@@ -783,7 +788,7 @@ with tab4:
     # Enhanced REE Spider Plot
     st.subheader("🕷️ Enhanced REE Spider Plot")
     
-    col1 = st.container()
+    col1, col2 = st.columns([0.8, 2.2])
     
     with col1:
         st.write("**Enhanced REE Settings:**")
@@ -812,15 +817,16 @@ with tab4:
             except Exception as e:
                 st.error(f"Error creating enhanced REE plot: {str(e)}")
     
-    if 'pyro_ree_plot' in st.session_state:
-        st.plotly_chart(st.session_state.pyro_ree_plot, use_container_width=False, key="visual_pyro_ree")
-    else:
-        st.info("Configure enhanced REE settings and click 'Create Enhanced REE Plot'")
+    with col2:
+        if 'pyro_ree_plot' in st.session_state:
+            st.plotly_chart(st.session_state.pyro_ree_plot, use_container_width=False, key="visual_pyro_ree")
+        else:
+            st.info("Configure enhanced REE settings and click 'Create Enhanced REE Plot'")
     
     # Enhanced TAS Diagram
     st.subheader("🌋 Enhanced TAS Diagram")
     
-    col1 = st.container()
+    col1, col2 = st.columns([0.8, 2.2])
     
     with col1:
         st.write("**Enhanced TAS Settings:**")
@@ -850,10 +856,11 @@ with tab4:
         else:
             st.error("❌ Required columns missing: SiO2, Na2O, K2O")
     
-    if 'pyro_tas_plot' in st.session_state:
-        st.plotly_chart(st.session_state.pyro_tas_plot, use_container_width=False, key="visual_pyro_tas")
-    else:
-        st.info("Configure enhanced TAS settings and click 'Create Enhanced TAS Diagram'")
+    with col2:
+        if 'pyro_tas_plot' in st.session_state:
+            st.plotly_chart(st.session_state.pyro_tas_plot, use_container_width=False, key="visual_pyro_tas")
+        else:
+            st.info("Configure enhanced TAS settings and click 'Create Enhanced TAS Diagram'")
     
     # Mineral Chemistry Analysis
     st.subheader("💎 Mineral Chemistry Analysis")
@@ -950,7 +957,7 @@ with tab5:
     # Epsilon plots
     st.subheader("📐 Epsilon Plots")
     
-    col1 = st.container()
+    col1, col2 = st.columns([0.8, 2.2])
     
     with col1:
         st.write("**Epsilon Plot Settings:**")
@@ -969,15 +976,16 @@ with tab5:
         else:
             st.warning("⚠️ Epsilon values not found. Process data first to calculate epsilon values.")
     
-    if 'epsilon_plot' in st.session_state:
-        st.plotly_chart(st.session_state.epsilon_plot, use_container_width=False, key="visual_epsilon")
-    else:
-        st.info("Configure epsilon plot settings and click 'Create Epsilon Plot'")
+    with col2:
+        if 'epsilon_plot' in st.session_state:
+            st.plotly_chart(st.session_state.epsilon_plot, use_container_width=False, key="visual_epsilon")
+        else:
+            st.info("Configure epsilon plot settings and click 'Create Epsilon Plot'")
     
     # Custom ratio plots
     st.subheader("📊 Custom Ratio Plots")
     
-    col1 = st.container()
+    col1, col2 = st.columns([0.8, 2.2])
     
     with col1:
         st.write("**Custom Ratio Settings:**")
@@ -1005,10 +1013,11 @@ with tab5:
             else:
                 st.error("Numerator and denominator must be different")
     
-    if 'custom_plot' in st.session_state:
-        st.plotly_chart(st.session_state.custom_plot, use_container_width=False, key="visual_custom_ratio")
-    else:
-        st.info("Configure custom ratio settings and click 'Create Custom Ratio Plot'")
+    with col2:
+        if 'custom_plot' in st.session_state:
+            st.plotly_chart(st.session_state.custom_plot, use_container_width=False, key="visual_custom_ratio")
+        else:
+            st.info("Configure custom ratio settings and click 'Create Custom Ratio Plot'")
 
 # Export plots
 st.header("Save and export")
