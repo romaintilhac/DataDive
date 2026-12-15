@@ -5,9 +5,11 @@ from utils.data_status_ui import render_current_data_status
 render_sidebar_navigation()
 import pandas as pd
 import numpy as np
+import io
 import plotly.express as px
 import plotly.graph_objects as go
 import hashlib
+import json
 import re
 from utils.visualizations import GeochemicalPlotter
 from utils.pyrolite_integration import PyroliteAnalyzer
@@ -127,6 +129,8 @@ symbol_map = {}
 def _palette_color_to_hex(color):
     """Normalize Plotly's rgb(...) palette strings for Streamlit color_picker."""
     if color.startswith("#"):
+        if len(color) == 4:
+            return "#" + "".join(character * 2 for character in color[1:])
         return color
     match = re.fullmatch(r"rgba?\(([^)]+)\)", color.strip())
     if not match:
@@ -144,6 +148,13 @@ def _palette_color_to_hex(color):
 
 palette_names = ["Plotly", "Set1", "Set2", "Dark2", "Bold"]
 
+def _available_palette(name):
+    imported = st.session_state.get("imported_color_palettes", {})
+    if name in imported:
+        return imported[name]
+    return getattr(px.colors.qualitative, name)
+
+
 def _reset_colors_from_palette():
     field = st.session_state.get("explore_color_by")
     if not field or field == "None" or field not in df.columns:
@@ -151,9 +162,7 @@ def _reset_colors_from_palette():
     categories = df[field].dropna().unique().tolist()
     if len(categories) > 100:
         return
-    selected_palette = getattr(
-        px.colors.qualitative, st.session_state.get("explore_color_palette", "Plotly")
-    )
+    selected_palette = _available_palette(st.session_state.get("explore_color_palette", "Plotly"))
     for i, value in enumerate(categories):
         category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
         st.session_state[f"appearance_color_{field}_{category_key}"] = _palette_color_to_hex(
@@ -167,11 +176,52 @@ with st.expander("Category assignments · preview and customize", expanded=True)
     with color_panel:
         with st.container(border=True):
             st.markdown(f"**Color assignments · {color_col or 'select a field'}**")
+            palette_file = st.file_uploader(
+                "Import color palette (JSON, CSV, or TXT)",
+                type=["json", "csv", "txt"],
+                key="import_color_palette_file",
+                help="Provide a list of hex colors. JSON may be an array or an object with a 'colors' list; CSV/TXT should contain one color per cell or line.",
+            )
+            if palette_file is not None:
+                try:
+                    signature = hashlib.sha1(palette_file.getvalue()).hexdigest()
+                    if signature != st.session_state.get("imported_palette_upload_signature"):
+                        suffix = palette_file.name.rsplit(".", 1)[-1].lower()
+                        raw = palette_file.getvalue().decode("utf-8-sig")
+                        if suffix == "json":
+                            payload = json.loads(raw)
+                            if isinstance(payload, dict):
+                                payload = payload.get("colors", list(payload.values()))
+                            imported_colors = payload if isinstance(payload, list) else []
+                        elif suffix == "csv":
+                            imported_colors = pd.read_csv(
+                                io.StringIO(raw), header=None, dtype=str
+                            ).fillna("").values.flatten().tolist()
+                        else:
+                            imported_colors = raw.splitlines()
+                        imported_colors = [str(color).strip() for color in imported_colors if str(color).strip()]
+                        if imported_colors and imported_colors[0].casefold() in {"color", "colour", "hex", "hex color", "hex colour"}:
+                            imported_colors = imported_colors[1:]
+                        if imported_colors and all(re.fullmatch(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})", color) for color in imported_colors):
+                            imported_colors = [_palette_color_to_hex(color) for color in imported_colors]
+                            palette_label = f"Imported: {palette_file.name}"
+                            st.session_state.setdefault("imported_color_palettes", {})[palette_label] = imported_colors
+                            st.session_state["explore_color_palette"] = palette_label
+                            st.session_state["imported_palette_upload_signature"] = signature
+                            _reset_colors_from_palette()
+                            st.success(f"Imported {len(imported_colors)} colors from {palette_file.name}.")
+                        else:
+                            st.error("Palette import expects one or more #RGB or #RRGGBB color values.")
+                except Exception as exc:
+                    st.error(f"Could not read the color palette: {exc}")
+            palette_options = palette_names + list(st.session_state.get("imported_color_palettes", {}))
+            if st.session_state.get("explore_color_palette") not in palette_options:
+                st.session_state["explore_color_palette"] = palette_names[0]
             palette_name = st.selectbox(
-                "Default palette", palette_names, key="explore_color_palette",
+                "Default palette", palette_options, key="explore_color_palette",
                 on_change=_reset_colors_from_palette,
             )
-            palette = getattr(px.colors.qualitative, palette_name)
+            palette = _available_palette(palette_name)
             if color_col is not None:
                 color_values = df[color_col].dropna().unique().tolist()
                 if len(color_values) <= 100:
@@ -235,38 +285,91 @@ with tab1:
     
     with col1:
         st.write("**Plot Settings:**")
+        scatter_mode = st.radio(
+            "Plot type", ["XY scatter", "Ternary"], horizontal=True,
+            key="scatter_plot_mode",
+        )
         
         # Get numeric columns
         numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
         categorical_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
 
-        # Keep each axis label beside its corresponding axis selector.
-        x_axis_col, x_label_col = st.columns([1.2, 1])
-        x_axis = x_axis_col.selectbox("X-axis", numeric_cols, index=0 if numeric_cols else 0)
-        x_label = x_label_col.text_input("X-axis label", value=x_axis, key="scatter_x_label")
-        y_axis_col, y_label_col = st.columns([1.2, 1])
-        y_axis = y_axis_col.selectbox("Y-axis", numeric_cols, index=1 if len(numeric_cols) > 1 else 0)
-        y_label = y_label_col.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
+        if scatter_mode == "XY scatter":
+            # Keep each axis label beside its corresponding axis selector.
+            x_axis_col, x_label_col = st.columns([1.2, 1])
+            x_axis = x_axis_col.selectbox("X-axis", numeric_cols, index=0 if numeric_cols else 0)
+            x_label = x_label_col.text_input("X-axis label", value=x_axis, key="scatter_x_label")
+            y_axis_col, y_label_col = st.columns([1.2, 1])
+            y_axis = y_axis_col.selectbox("Y-axis", numeric_cols, index=1 if len(numeric_cols) > 1 else 0)
+            y_label = y_label_col.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
 
-        size_by = st.selectbox("Size by", ['None'] + numeric_cols)
-        
-        # Log scales
-        log_x = st.checkbox("Log X-axis")
-        log_y = st.checkbox("Log Y-axis")
+            size_by = st.selectbox("Size by", ['None'] + numeric_cols, key="scatter_size_by")
+            log_x = st.checkbox("Log X-axis", key="scatter_log_x")
+            log_y = st.checkbox("Log Y-axis", key="scatter_log_y")
+        elif len(numeric_cols) >= 3:
+            preferred = [column for column in ["Na2O", "K2O", "CaO"] if column in numeric_cols]
+            preferred.extend(column for column in numeric_cols if column not in preferred)
+            component_cols = st.columns(3)
+            a_variable = component_cols[0].selectbox(
+                "A component", numeric_cols, index=numeric_cols.index(preferred[0]), key="scatter_ternary_a",
+            )
+            b_options = [column for column in numeric_cols if column != a_variable]
+            b_default = preferred[1] if preferred[1] in b_options else b_options[0]
+            b_variable = component_cols[1].selectbox(
+                "B component", b_options, index=b_options.index(b_default), key="scatter_ternary_b",
+            )
+            c_options = [column for column in numeric_cols if column not in {a_variable, b_variable}]
+            c_default = preferred[2] if preferred[2] in c_options else c_options[0]
+            c_variable = component_cols[2].selectbox(
+                "C component", c_options, index=c_options.index(c_default), key="scatter_ternary_c",
+            )
+            ternary_label_cols = st.columns(3)
+            a_label = ternary_label_cols[0].text_input("A-axis label", value=a_variable, key="scatter_ternary_a_label")
+            b_label = ternary_label_cols[1].text_input("B-axis label", value=b_variable, key="scatter_ternary_b_label")
+            c_label = ternary_label_cols[2].text_input("C-axis label", value=c_variable, key="scatter_ternary_c_label")
+            st.caption("Rows are normalized to 100%; negative or incomplete compositions are omitted.")
+        else:
+            st.info("A ternary plot needs at least three numeric columns.")
         
         # Create plot button
-        if st.button("Create Scatter Plot", type="primary"):
-            size_col = None if size_by == 'None' else size_by
-            
-            fig = plotter.create_scatter_plot(
-                df, x_axis, y_axis, 
-                color_col=color_col, size_col=size_col,
-                log_x=log_x, log_y=log_y,
-                color_map=color_map, style_col=style_col, symbol_map=symbol_map,
-                x_label=x_label, y_label=y_label, color_sequence=palette
-            )
-            
-            st.session_state.current_plot = fig
+        if st.button("Create Ternary Plot" if scatter_mode == "Ternary" else "Create Scatter Plot", type="primary", key="create_scatter_or_ternary"):
+            if scatter_mode == "XY scatter":
+                size_col = None if size_by == 'None' else size_by
+                fig = plotter.create_scatter_plot(
+                    df, x_axis, y_axis,
+                    color_col=color_col, size_col=size_col,
+                    log_x=log_x, log_y=log_y,
+                    color_map=color_map, style_col=style_col, symbol_map=symbol_map,
+                    x_label=x_label, y_label=y_label, color_sequence=palette
+                )
+                st.session_state.current_plot = fig
+            elif len(numeric_cols) >= 3:
+                ternary_data = df[[a_variable, b_variable, c_variable]].apply(pd.to_numeric, errors="coerce")
+                valid = ternary_data.notna().all(axis=1) & ternary_data.ge(0).all(axis=1) & ternary_data.sum(axis=1).gt(0)
+                if valid.any():
+                    ternary_data = ternary_data.loc[valid].div(ternary_data.loc[valid].sum(axis=1), axis=0) * 100
+                    if color_col is not None:
+                        ternary_data[color_col] = df.loc[valid, color_col].astype(str)
+                    if style_col is not None:
+                        ternary_data[style_col] = df.loc[valid, style_col].astype(str)
+                    fig = px.scatter_ternary(
+                        ternary_data, a=a_variable, b=b_variable, c=c_variable,
+                        color=color_col, symbol=style_col,
+                        hover_name=df.loc[valid, "Sample"] if "Sample" in df.columns else None,
+                        color_discrete_map=color_map, symbol_map=symbol_map,
+                        color_discrete_sequence=palette,
+                    )
+                    fig.update_layout(
+                        ternary={"aaxis": {"title": a_label}, "baxis": {"title": b_label}, "caxis": {"title": c_label}},
+                        title=f"{a_label} – {b_label} – {c_label}", template="plotly_white", height=650,
+                    )
+                    add_separate_encoding_legends(
+                        fig, ternary_data, color_col=color_col, style_col=style_col,
+                        color_map=color_map, symbol_map=symbol_map, ternary=True,
+                    )
+                    st.session_state.current_plot = fig
+                else:
+                    st.warning("No rows have three non-negative numeric components available for a ternary plot.")
     
     with col2:
         if 'current_plot' in st.session_state:
@@ -487,63 +590,6 @@ with tab4:
             st.plotly_chart(st.session_state.afm_plot, use_container_width=True)
         else:
             st.info("Configure AFM diagram settings and click 'Create AFM Diagram'")
-
-    st.subheader("🔺 Custom ternary diagram")
-    st.caption("Choose three components; values are normalized to 100 for each sample.")
-    if len(numeric_cols) >= 3:
-        preferred = ["Na2O", "K2O", "CaO"]
-        ternary_defaults = [c for c in preferred if c in numeric_cols]
-        ternary_defaults.extend(c for c in numeric_cols if c not in ternary_defaults)
-        a_col, b_col, c_col = st.columns(3)
-        with a_col:
-            a_variable = st.selectbox("A component", numeric_cols, index=numeric_cols.index(ternary_defaults[0]), key="ternary_a")
-        with b_col:
-            b_options = [c for c in numeric_cols if c != a_variable]
-            b_default = ternary_defaults[1] if ternary_defaults[1] in b_options else b_options[0]
-            b_variable = st.selectbox("B component", b_options, index=b_options.index(b_default), key="ternary_b")
-        with c_col:
-            c_options = [c for c in numeric_cols if c not in {a_variable, b_variable}]
-            c_default = ternary_defaults[2] if ternary_defaults[2] in c_options else c_options[0]
-            c_variable = st.selectbox("C component", c_options, index=c_options.index(c_default), key="ternary_c")
-        ternary_color = color_col
-        ternary_labels = st.columns(3)
-        with ternary_labels[0]:
-            a_label = st.text_input("A axis label", value=a_variable, key="ternary_a_label")
-        with ternary_labels[1]:
-            b_label = st.text_input("B axis label", value=b_variable, key="ternary_b_label")
-        with ternary_labels[2]:
-            c_label = st.text_input("C axis label", value=c_variable, key="ternary_c_label")
-
-        ternary_data = df[[a_variable, b_variable, c_variable]].apply(pd.to_numeric, errors="coerce")
-        valid = ternary_data.notna().all(axis=1) & ternary_data.ge(0).all(axis=1) & ternary_data.sum(axis=1).gt(0)
-        if valid.any():
-            ternary_data = ternary_data.loc[valid].div(ternary_data.loc[valid].sum(axis=1), axis=0) * 100
-            if ternary_color is not None:
-                ternary_data[ternary_color] = df.loc[valid, ternary_color].astype(str)
-            if style_col is not None:
-                ternary_data[style_col] = df.loc[valid, style_col].astype(str)
-            fig = px.scatter_ternary(
-                ternary_data,
-                a=a_variable, b=b_variable, c=c_variable,
-                color=ternary_color,
-                symbol=style_col,
-                hover_name=df.loc[valid, "Sample"] if "Sample" in df.columns else None,
-                color_discrete_map=color_map, symbol_map=symbol_map,
-                color_discrete_sequence=palette,
-            )
-            fig.update_layout(
-                ternary={"aaxis": {"title": a_label}, "baxis": {"title": b_label}, "caxis": {"title": c_label}},
-                title=f"{a_label} – {b_label} – {c_label}", template="plotly_white", height=650,
-            )
-            add_separate_encoding_legends(
-                fig, ternary_data, color_col=color_col, style_col=style_col,
-                color_map=color_map, symbol_map=symbol_map, ternary=True,
-            )
-            st.plotly_chart(fig, use_container_width=True)
-        else:
-            st.info("These columns do not yet contain three non-negative values for any row.")
-    else:
-        st.info("A ternary diagram needs at least three numeric columns.")
 
 with tab5:
     st.subheader("🔬 Pyrolite Enhanced Analysis")
