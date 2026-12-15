@@ -15,6 +15,7 @@ from utils.dataset_registry import (
     SHIPPED_M3G_DATASET_NAME,
     ensure_dataset_registry,
 )
+from utils.deployment import is_ephemeral_hosted_mode
 
 
 st.title("3. Manage library")
@@ -33,5 +34,5 @@ library = ensure_dataset_registry()
 has_library_work = any(
     name not in {SHIPPED_M3G_DATASET_NAME, PYROLITE_REFERENCE_DATASET_NAME}
     for name in library
-) or bool(DatabaseManager().list_databases())
+) or (not is_ephemeral_hosted_mode() and bool(DatabaseManager().list_databases()))
 render_workflow_continue(3, completed=has_library_work)

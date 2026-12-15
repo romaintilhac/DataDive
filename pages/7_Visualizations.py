@@ -30,7 +30,7 @@ if "processed_data" not in st.session_state:
     st.session_state.processed_data = None
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, scope="session")
 def _export_plot_image(figure_json, image_format, scale=2):
     """Render a plot to bytes before handing it to Streamlit's download widget."""
     return pio.from_json(figure_json).to_image(format=image_format, scale=scale)

@@ -12,6 +12,7 @@ from utils.workspace import (
     save_workspace_locally,
     serialize_workspace,
 )
+from utils.deployment import is_ephemeral_hosted_mode
 
 
 IMPORT_COLOR = "#123B63"
@@ -140,17 +141,24 @@ def render_sidebar_navigation():
 
         st.divider()
         with st.expander("Workspace", expanded=False):
-            st.caption("Save the plot gallery and dataset library on this computer and prepare a backup.")
+            hosted = is_ephemeral_hosted_mode()
+            st.caption(
+                "This hosted session cannot write shared workspace files. Download a backup to keep your plots and datasets."
+                if hosted else "Save the plot gallery and dataset library on this computer and prepare a backup."
+            )
             if st.session_state.get("workspace_load_error"):
                 st.warning(f"Saved workspace could not be restored: {st.session_state.pop('workspace_load_error')}")
 
             if st.button("Save workspace", use_container_width=True, key="sidebar_save_workspace"):
                 try:
                     backup_data = serialize_workspace()
-                    save_dataset_library_locally()
-                    saved_path = save_workspace_locally(backup_data)
                     st.session_state["_workspace_backup_download"] = backup_data
-                    st.success(f"Workspace saved to {saved_path}; downloadable backup is ready.")
+                    if hosted:
+                        st.success("Workspace backup is ready to download.")
+                    else:
+                        save_dataset_library_locally()
+                        saved_path = save_workspace_locally(backup_data)
+                        st.success(f"Workspace saved to {saved_path}; downloadable backup is ready.")
                 except Exception as exc:
                     st.error(f"Could not save workspace: {exc}")
 

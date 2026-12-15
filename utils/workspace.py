@@ -12,6 +12,7 @@ import plotly.io as pio
 import streamlit as st
 
 from utils.dataset_registry import load_dataset_library_archive, serialize_dataset_library
+from utils.deployment import is_ephemeral_hosted_mode
 
 
 WORKSPACE_FORMAT_VERSION = 1
@@ -62,6 +63,8 @@ def serialize_workspace(gallery: dict | None = None) -> bytes:
 
 def save_workspace_locally(archive_bytes: bytes | None = None) -> Path:
     """Save the current plots and library to the app host's workspace snapshot."""
+    if is_ephemeral_hosted_mode():
+        raise RuntimeError("Hosted sessions can download a backup but cannot save to shared server storage.")
     path = local_workspace_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = path.with_suffix(".zip.tmp")
@@ -108,6 +111,9 @@ def restore_workspace_archive(archive_bytes: bytes) -> int:
 
 def load_local_workspace_gallery() -> None:
     """Restore saved gallery figures once per app session, if available."""
+    if is_ephemeral_hosted_mode():
+        st.session_state["_workspace_gallery_autoload_attempted"] = True
+        return
     if st.session_state.get("_workspace_gallery_autoload_attempted"):
         return
     st.session_state["_workspace_gallery_autoload_attempted"] = True

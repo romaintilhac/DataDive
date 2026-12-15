@@ -27,7 +27,7 @@ Online database search is under development. The shipped M3G original is read-on
 
 ## Data privacy and sharing
 
-The public Streamlit deployment sets the `DATADIVE_PUBLIC_MODE = true` secret. That mode only browses or downloads the bundled M3G and Pyrolite reference datasets; it has no user file upload or library save controls. Run `app.py` locally without that secret for file upload, processing, plotting, or analysis of your own datasets; those files remain on the computer running the app.
+The hosted app opens the full DataDive interface. Uploaded files are processed by the hosted server in isolated Streamlit sessions; user libraries and workspaces are not read from or written to shared server files. Download backups to keep hosted work. Run `app.py` locally when you want uploads and analysis to stay on your computer and to save your library and workspace persistently there. The hosted M3G page uses the bundled read-only references; create or update persistent M3G libraries locally.
 
 ## M3G composition model
 

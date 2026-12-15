@@ -10,6 +10,7 @@ import zipfile
 
 import pandas as pd
 import streamlit as st
+from .deployment import is_ephemeral_hosted_mode
 
 
 LIBRARY_FORMAT_VERSION = 1
@@ -152,6 +153,8 @@ def _shipped_pyrolite_dataset() -> tuple[pd.DataFrame, list[str]]:
 
 def save_dataset_library_locally() -> Path:
     """Persist the current library to the default local archive path."""
+    if is_ephemeral_hosted_mode():
+        raise RuntimeError("Hosted sessions can download a backup but cannot save to shared server storage.")
     path = local_dataset_library_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = path.with_suffix(".zip.tmp")
@@ -163,7 +166,7 @@ def save_dataset_library_locally() -> Path:
 def reset_dataset_library_locally() -> None:
     """Clear the session library and remove its persistent local snapshot."""
     path = local_dataset_library_path()
-    if path.exists():
+    if not is_ephemeral_hosted_mode() and path.exists():
         path.unlink()
     st.session_state["dataset_library"] = {}
     for key in (
@@ -200,7 +203,7 @@ def ensure_dataset_registry() -> dict:
     if not st.session_state.get("_dataset_library_autoload_attempted"):
         st.session_state["_dataset_library_autoload_attempted"] = True
         saved_path = local_dataset_library_path()
-        if not library and saved_path.is_file():
+        if not is_ephemeral_hosted_mode() and not library and saved_path.is_file():
             try:
                 saved_library, saved_name, removed_defaults = _read_dataset_library(saved_path)
                 library.update(saved_library)

@@ -6,6 +6,7 @@ import re
 import hashlib
 
 from .navigation import render_page_intro, render_section_description
+from .deployment import is_ephemeral_hosted_mode
 from .dataset_registry import (
     activate_main_dataset,
     ensure_dataset_registry,
@@ -25,7 +26,7 @@ def _activate_selected_main_dataset():
 
 
 def render_library_persistence_controls():
-    """Save or reset the session library stored on this app's host machine."""
+    """Save locally, or offer portable backups in hosted ephemeral sessions."""
     pending_name = st.session_state.pop("_pending_dataset_library_name", None)
     if pending_name is not None:
         st.session_state["dataset_library_name"] = pending_name
@@ -33,36 +34,49 @@ def render_library_persistence_controls():
     library = ensure_dataset_registry()
     path = local_dataset_library_path()
     st.subheader("Save/load library")
+    hosted = is_ephemeral_hosted_mode()
     render_page_intro(
+        "This hosted session is isolated. Library data stay in this session; download a backup to keep them."
+        if hosted else
         "Save this dataset library for future sessions, restore a downloaded DataDive library backup, "
-        "or merge its datasets into the current session. On hosted DataDive, the saved library is "
-        "stored on the server and shared between sessions."
+        "or merge its datasets into the current session."
     )
     library_name = st.text_input("Library name", key="dataset_library_name")
     if load_notice:
         st.success(load_notice)
-    if path.is_file():
+    if hosted:
+        st.caption("Hosted sessions do not read or write shared server library files.")
+    elif path.is_file():
         saved_time = pd.Timestamp(path.stat().st_mtime, unit="s").strftime("%Y-%m-%d %H:%M")
         st.caption(f"Saved library: **{library_name}** · {path} · last saved {saved_time}")
     else:
         st.caption(f"Local save location: {path}")
 
-    save_col, download_col = st.columns(2)
-    with save_col:
-        if st.button(
+    if hosted:
+        st.download_button(
+            "Download library backup",
+            data=serialize_dataset_library(library),
+            file_name=f"{re.sub(r'[^A-Za-z0-9._-]+', '_', library_name.strip()).strip('_') or 'datadive_library'}.zip",
+            mime="application/zip", key="download_dataset_library_backup",
+            use_container_width=True, disabled=not library,
+        )
+    else:
+        save_col, download_col = st.columns(2)
+        with save_col:
+            if st.button(
             "Save library on this computer",
             type="primary",
             key="save_dataset_library_locally",
             use_container_width=True,
             disabled=not library or not library_name.strip(),
-        ):
-            try:
-                saved_path = save_dataset_library_locally()
-                st.success(f"Saved **{library_name.strip()}** with {len(library)} datasets to {saved_path}.")
-            except Exception as exc:
-                st.error(f"Could not save the dataset library: {exc}")
-    with download_col:
-        st.download_button(
+            ):
+                try:
+                    saved_path = save_dataset_library_locally()
+                    st.success(f"Saved **{library_name.strip()}** with {len(library)} datasets to {saved_path}.")
+                except Exception as exc:
+                    st.error(f"Could not save the dataset library: {exc}")
+        with download_col:
+            st.download_button(
             "Download library backup",
             data=serialize_dataset_library(library),
             file_name=f"{re.sub(r'[^A-Za-z0-9._-]+', '_', library_name.strip()).strip('_') or 'datadive_library'}.zip",
@@ -70,7 +84,7 @@ def render_library_persistence_controls():
             key="download_dataset_library_backup",
             use_container_width=True,
             disabled=not library,
-        )
+            )
 
     st.markdown("**Load library**")
     uploaded_library = st.file_uploader(
@@ -122,7 +136,7 @@ def render_library_persistence_controls():
                     st.session_state.pop("_pending_dataset_library_filename", None)
                     st.session_state["_dataset_library_load_notice"] = (
                         f"Loaded {count} datasets from **{loaded_name}** into this session. "
-                        "Save the library above to keep it across future sessions."
+                        + ("Download a backup to keep a copy." if hosted else "Save the library above to keep it across future sessions.")
                     )
                     st.rerun()
                 except Exception as exc:
@@ -135,8 +149,9 @@ def render_library_persistence_controls():
 
     with st.expander("Reset the DataDive dataset library", expanded=False):
         st.warning(
-            "This clears all datasets from the current session and deletes the saved local library file. "
-            "On a hosted app, the saved file is shared by sessions. M3G reference libraries are not affected."
+            "This clears the current session library. M3G reference libraries are not affected."
+            if hosted else
+            "This clears all datasets from the current session and deletes the saved local library file. M3G reference libraries are not affected."
         )
         confirmation = st.text_input(
             "Type RESET LIBRARY to confirm",
@@ -149,7 +164,7 @@ def render_library_persistence_controls():
         ):
             try:
                 reset_dataset_library_locally()
-                st.success("The current and saved DataDive dataset libraries have been reset.")
+                st.success("The current DataDive dataset library has been reset.")
                 st.rerun()
             except Exception as exc:
                 st.error(f"Could not reset the dataset library: {exc}")

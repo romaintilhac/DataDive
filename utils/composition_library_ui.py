@@ -13,6 +13,7 @@ from m3g import CompositionDatabase, DatabaseManager, DatabaseUpdater
 from utils.dataset_registry import register_dataset
 from utils.dataset_registry import ensure_dataset_registry
 from utils.navigation import render_section_description
+from utils.deployment import is_ephemeral_hosted_mode
 
 _role_chips = declare_component(
     "datadive_m3g_mapping_role_chips",
@@ -63,7 +64,8 @@ def _use_database(database, label, dataset_name=None):
 
 
 def render_composition_library():
-    manager = DatabaseManager()
+    hosted = is_ephemeral_hosted_mode()
+    manager = None if hosted else DatabaseManager()
     st.subheader("Manage M3G database")
     render_section_description("M3G (Modelling Mantle Magmatism for Geochemists) is the built-in reference database. Browse its data, add it to this session, or create an editable copy.")
     st.warning("Under development: M3G and its database are still under development; available data and features may change.")
@@ -74,7 +76,7 @@ def render_composition_library():
     except Exception as exc:
         st.error(f"Could not load the bundled M3G database: {exc}")
 
-    all_saved_names = manager.list_databases()
+    all_saved_names = [] if hosted else manager.list_databases()
     local_builtin_exists = LOCAL_BUILTIN_NAME in all_saved_names
     saved_names = [name for name in all_saved_names if name != LOCAL_BUILTIN_NAME]
     choices = [SHIPPED_BUILTIN_LABEL]
@@ -121,7 +123,10 @@ def render_composition_library():
                     if st.button("Add to session datasets", type="primary", key="load_m3g_database", use_container_width=True):
                         _use_database(selected_db, selected, dataset_name.strip())
                 with copy_col, st.container(border=True):
-                    if bundled is not None:
+                    if hosted:
+                        st.markdown("**Hosted session**")
+                        st.caption("Only the bundled read-only M3G reference is available here. Run DataDive locally to create or update a persistent M3G library.")
+                    elif bundled is not None:
                         st.markdown("**Create an editable copy**")
                         render_section_description("Creates a persistent, user-named copy of the shipped M3G references. Maintain or update this copy independently from the read-only original.")
                         clone_name = st.text_input(
@@ -145,6 +150,9 @@ def render_composition_library():
 
 def render_m3g_dataset_combination():
     """Map, validate, and append one library dataset to an M3G database."""
+    if is_ephemeral_hosted_mode():
+        st.info("Persistent M3G library updates are available when DataDive runs locally. The hosted app only uses the bundled M3G reference data.")
+        return
     manager = DatabaseManager()
     bundled = None
     try:

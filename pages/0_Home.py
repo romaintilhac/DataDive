@@ -3,6 +3,7 @@ from pathlib import Path
 import streamlit as st
 
 from utils.dataset_registry import ensure_dataset_registry
+from utils.deployment import is_ephemeral_hosted_mode
 from utils.navigation import (
     IMPORT_COLOR,
     PROCESS_COLOR,
@@ -33,6 +34,20 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.caption("Created by [Romain Tilhac](https://romaintilhac.github.io)")
+
+if is_ephemeral_hosted_mode():
+    st.info(
+        "**Hosted session:** uploads are sent to the server for processing and kept in your "
+        "isolated app session; they are not saved to the shared server library or workspace. "
+        "Download a backup if you want to keep your work. For sensitive data and persistent "
+        "local saves, run DataDive on your own computer."
+    )
+else:
+    st.info(
+        "**Running DataDive locally:** uploaded files and analysis stay on your computer, "
+        "and your dataset library and plot workspace can be saved there for future sessions. "
+        "Local use gives you more control over private data and persistent saves."
+    )
 
 library = ensure_dataset_registry()
 if library:

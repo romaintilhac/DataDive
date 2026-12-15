@@ -32,7 +32,7 @@ By default, the library includes the shipped M3G reference dataset and **Pyrolit
 
 The reset option clears the current session library and removes the saved archive after you type **RESET LIBRARY**. It does not remove M3G reference libraries.
 
-The public hosted app only provides the bundled M3G and Pyrolite reference datasets. It does not accept user uploads or save user libraries. Run the full DataDive app locally to work with your own data; in that mode, the archive is stored on your computer.
+The hosted app opens the full DataDive interface and processes uploads in isolated server sessions. It does not read or write shared user library or workspace files; download backups to keep your work. For sensitive data, persistent dataset and plot saves, and editable M3G libraries, run DataDive locally. Local mode stores the library archive at `~/.datadive/dataset_library.zip` and the workspace at `~/.datadive/workspace.zip`.
 
 ## Choosing between save and replace
 
