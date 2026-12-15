@@ -7,6 +7,7 @@ import streamlit as st
 
 from utils.data_status_ui import render_current_data_status
 from utils.dataset_registry import ensure_dataset_registry, register_dataset
+from utils.navigation import mark_workflow_step_complete, render_section_description
 
 
 def _prefill_text_filter(text_key, detected_key):
@@ -18,7 +19,7 @@ def _prefill_text_filter(text_key, detected_key):
 def render_dataset_query():
     """Filter one saved dataset or the whole library and optionally save a result."""
     st.header("Query a dataset")
-    st.caption("Query one dataset or search the full library. Save the filtered result as another named dataset to preserve this step's output.")
+    render_section_description("Query one dataset or search the full library. Save the filtered result as another named dataset to preserve this step's output.")
     library = ensure_dataset_registry()
     dataset_names = list(library)
     if not dataset_names:
@@ -59,7 +60,7 @@ def render_dataset_query():
         source_df["Dataset_Name"] = scope
 
     st.write(f"**Query source:** {scope} · {len(source_df):,} rows · {len(source_df.columns):,} fields")
-    st.caption("Add one rule per field. Each rule narrows the previous result by default (AND); choose OR to keep rows matching any rule.")
+    render_section_description("Add one rule per field. Each rule narrows the previous result by default (AND); choose OR to keep rows matching any rule.")
 
     if "query_filter_rules" not in st.session_state:
         st.session_state.query_filter_rules = [1]
@@ -256,4 +257,5 @@ def render_dataset_query():
                 f"Query result from {scope}",
                 metadata_columns=list(query_metadata_columns | {"Dataset_Name"}),
             )
+            mark_workflow_step_complete(6)
             st.success(f"Saved **{saved_name}** with {len(filtered_df):,} rows. It is now available in the shared dataset library.")

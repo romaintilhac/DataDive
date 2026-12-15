@@ -1,5 +1,5 @@
 import streamlit as st
-from utils.navigation import render_page_intro, render_sidebar_navigation
+from utils.navigation import render_page_intro, render_sidebar_navigation, render_workflow_continue
 
 render_sidebar_navigation()
 import pandas as pd
@@ -28,7 +28,7 @@ if 'multi_file_loader' not in st.session_state:
 data_processor = st.session_state.data_processor
 multi_file_loader = st.session_state.multi_file_loader
 # Single local-file uploader. Multiple files can be combined into one named dataset.
-render_page_intro("Upload one file or a batch and save it as a named raw dataset. Use Data mapping to create a separately named mapped copy.")
+render_page_intro("Upload one file or a batch and save it as a named raw dataset.")
 uploaded_files = st.file_uploader(
     "Choose CSV or Excel files",
     accept_multiple_files=True,
@@ -212,34 +212,23 @@ if uploaded_files and len(uploaded_files) > 1:
 
 render_raw_dataset_save()
 
-# Display combined data summary if available
-if 'multi_file_summary' in st.session_state:
-    st.header("📋 File Combination Summary")
-
-    summary = st.session_state.multi_file_summary
-
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric("Files Combined", summary['files_loaded'])
-    with col2:
-        if summary['combined_shape']:
-            st.metric("Final Samples", summary['combined_shape'][0])
-    with col3:
-        if summary['combined_shape']:
-            st.metric("Final Columns", summary['combined_shape'][1])
-
-    # Merge log
-    if summary['merge_log']:
-        with st.expander("🔍 Detailed Merge Log"):
-            for log_entry in summary['merge_log']:
-                st.write(f"• {log_entry}")
-
-# Display current data status
-if st.session_state.main_data is not None:
-    render_current_data_status(st.session_state.main_data)
+# Show a compact status for the uploaded dataset, not stale data selected elsewhere.
+pending_import = st.session_state.get("pending_dataset_import")
+if (
+    isinstance(pending_import, dict)
+    and isinstance(pending_import.get("raw_data"), pd.DataFrame)
+    and not pending_import.get("raw_dataset_saved_name")
+):
+    render_current_data_status(pending_import["raw_data"])
 
 
 
 
 from utils.dataset_library_ui import render_dataset_library
 render_dataset_library()
+pending_import = st.session_state.get("pending_dataset_import")
+completed_upload = bool(
+    1 in st.session_state.get("workflow_completed_steps", [])
+    or (isinstance(pending_import, dict) and pending_import.get("raw_dataset_saved_name"))
+)
+render_workflow_continue(1, completed=completed_upload)

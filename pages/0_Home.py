@@ -28,7 +28,7 @@ with hero_links:
     )
 st.markdown(
     '<p style="font-size:1.8rem;font-weight:600;line-height:1.35;max-width:1250px;">'
-    "Bring datasets together. Explore.<br>Turn them into clear figures."
+    "Bring datasets together. Turn them into clear figures."
     "</p>",
     unsafe_allow_html=True,
 )
@@ -45,27 +45,27 @@ categories = [
         "Import",
         IMPORT_COLOR,
         [
-            ("1. File upload", "Import one or more local files as a named raw dataset.", "pages/1_Data_Import.py", "📁"),
-            ("2. Online search", "Under development. Search online geochemistry sources and save retrieved data.", "pages/2_Online_Search.py", "🌐"),
-            ("3. Manage library", "Edit and combine datasets, manage validated M3G updates, and save the library.", "pages/3_Database_Handling.py", "🧪"),
+            ("File upload", "Import one or more local files as a named raw dataset.", "pages/1_Data_Import.py", "📁"),
+            ("Online search", "Under development. Search online geochemistry sources and save retrieved data.", "pages/2_Online_Search.py", "🌐"),
+            ("Manage library", "Edit and combine datasets, manage validated M3G updates, and save the library.", "pages/3_Database_Handling.py", "🧪"),
         ],
     ),
     (
         "Process",
         PROCESS_COLOR,
         [
-            ("4. Data mapping", "Map and edit columns, then save a named mapped dataset.", "pages/4_Data_Mapping.py", "🧭"),
-            ("5. Data processing", "Validate, transform, and calculate derived geochemical parameters.", "pages/5_Data_Processing_and_Validation.py", "⚙️"),
-            ("6. Data query", "Filter one dataset or the full library and save named subsets.", "pages/6_Data_Query.py", "🔎"),
+            ("Data mapping", "Map and edit columns, then save a named mapped dataset.", "pages/4_Data_Mapping.py", "🧭"),
+            ("Data processing", "Validate, transform, and calculate derived geochemical parameters.", "pages/5_Data_Processing_and_Validation.py", "⚙️"),
+            ("Data query", "Filter one dataset or the full library and save named subsets.", "pages/6_Data_Query.py", "🔎"),
         ],
     ),
     (
         "Visualize",
         VISUALIZE_COLOR,
         [
-            ("7. Plots & diagrams", "Build geochemical diagrams with adjustable axes, colors, symbols, and error bars.", "pages/7_Visualizations.py", "📊"),
-            ("8. Plot gallery", "Collect plots and arrange compatible diagrams into multi-panel figures.", "pages/8_Plot_Gallery.py", "🗂️"),
-            ("9. Statistical analysis", "Explore summaries, correlations, group comparisons, and multivariate patterns.", "pages/8_Statistical_Analysis.py", "📈"),
+            ("Plots & diagrams", "Build geochemical diagrams with adjustable axes, colors, symbols, and error bars.", "pages/7_Visualizations.py", "📊"),
+            ("Plot gallery", "Collect plots and arrange compatible diagrams into multi-panel figures.", "pages/8_Plot_Gallery.py", "🗂️"),
+            ("Statistical analysis", "Explore summaries, correlations, group comparisons, and multivariate patterns.", "pages/8_Statistical_Analysis.py", "📈"),
         ],
     ),
 ]
@@ -82,14 +82,36 @@ for category, color, modules in categories:
             f'.st-key-home-card-{category.lower()}-{module_index} '
             f'a[data-testid="stPageLink-NavLink"] {{'
             f'background:{background} !important;color:#17324A !important;'
-            'display:flex !important;align-items:flex-start !important;'
+            'display:flex !important;align-items:center !important;column-gap:20px !important;'
             'justify-content:flex-start !important;text-align:left !important;'
-            'white-space:normal !important;min-height:112px;box-sizing:border-box;'
-            f'width:100%;padding:16px;border:1px solid {color}33;border-radius:8px;'
-            'font-size:1.12rem;line-height:1.4;'
+            'white-space:normal !important;min-height:132px;box-sizing:border-box;'
+            f'width:100%;padding:19px 20px;border:1px solid {color}33;border-radius:12px;'
+            'font-size:1.08rem;line-height:1.45;'
+            'box-shadow:0 2px 6px rgba(20,40,60,.06);transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;'
             'text-decoration:none !important;}'
-            f'.st-key-home-card-{category.lower()}-{module_index} a[data-testid="stPageLink-NavLink"]:hover {{background:#FFFFFF !important;border-color:{color} !important;}}'
+            f'.st-key-home-card-{category.lower()}-{module_index} a[data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"] p {{margin:0;}}'
+            f'.st-key-home-card-{category.lower()}-{module_index} a[data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"] p:first-child {{font-size:1.22rem;font-weight:700;line-height:1.3;color:#17324A;margin-bottom:7px;letter-spacing:-.01em;}}'
+            f'.st-key-home-card-{category.lower()}-{module_index} a[data-testid="stPageLink-NavLink"] strong {{font-size:1.38rem !important;font-weight:750;line-height:1.25;color:#17324A;letter-spacing:-.015em;}}'
+            f'.st-key-home-card-{category.lower()}-{module_index} a[data-testid="stPageLink-NavLink"] span[data-testid="stIconEmoji"] {{font-size:1.7rem !important;line-height:1;}}'
+            f'.st-key-home-card-{category.lower()}-{module_index} a[data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"] p + p {{font-size:1.04rem;line-height:1.45;color:#526477;}}'
+            f'.st-key-home-card-{category.lower()}-{module_index} a[data-testid="stPageLink-NavLink"]:hover {{background:#FFFFFF !important;border-color:{color} !important;transform:translateY(-2px);box-shadow:0 5px 12px rgba(20,40,60,.11);}}'
         )
+for module_index in range(2):
+    card_styles.append(
+        f'.st-key-home-card-documentation-{module_index} a[data-testid="stPageLink-NavLink"] {{'
+        'background:#F3F5F7 !important;color:#17324A !important;display:flex !important;'
+        'align-items:center !important;column-gap:20px !important;justify-content:flex-start !important;'
+        'text-align:left !important;white-space:normal !important;min-height:132px;box-sizing:border-box;'
+        'width:100%;padding:19px 20px;border:1px solid #64758A33;border-radius:12px;'
+        'font-size:1.08rem;line-height:1.45;box-shadow:0 2px 6px rgba(20,40,60,.06);'
+        'transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;text-decoration:none !important;}'
+        f'.st-key-home-card-documentation-{module_index} a[data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"] p {{margin:0;}}'
+        f'.st-key-home-card-documentation-{module_index} a[data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"] p:first-child {{font-size:1.22rem;font-weight:700;line-height:1.3;color:#17324A;margin-bottom:7px;letter-spacing:-.01em;}}'
+        f'.st-key-home-card-documentation-{module_index} a[data-testid="stPageLink-NavLink"] strong {{font-size:1.38rem !important;font-weight:750;line-height:1.25;color:#17324A;letter-spacing:-.015em;}}'
+        f'.st-key-home-card-documentation-{module_index} a[data-testid="stPageLink-NavLink"] span[data-testid="stIconEmoji"] {{font-size:1.7rem !important;line-height:1;}}'
+        f'.st-key-home-card-documentation-{module_index} a[data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"] p + p {{font-size:1.04rem;line-height:1.45;color:#526477;}}'
+        f'.st-key-home-card-documentation-{module_index} a[data-testid="stPageLink-NavLink"]:hover {{background:#FFFFFF !important;border-color:#64758A !important;transform:translateY(-2px);box-shadow:0 5px 12px rgba(20,40,60,.11);}}'
+    )
 st.markdown(f"<style>{''.join(card_styles)}</style>", unsafe_allow_html=True)
 
 for category, color, modules in categories:
@@ -106,7 +128,7 @@ for category, color, modules in categories:
                 with st.container(key=f"home-card-{category.lower()}-{module_index}"):
                     st.page_link(
                         page,
-                        label=f"**{title}**  \n{description}",
+                        label=f"**{title}**\n\n{description}",
                         icon=icon,
                         use_container_width=True,
                     )
@@ -117,8 +139,5 @@ st.markdown(
     'font-size:1.35rem;font-weight:700;">Documentation</div>',
     unsafe_allow_html=True,
 )
-guide_col, teaching_col = st.columns(2)
-with guide_col:
-    st.page_link("pages/10_User_Guide.py", label="**User guide**  \nRead workflow instructions and tips.", icon="📘", use_container_width=True)
-with teaching_col:
-    st.page_link("pages/9_Teaching_Example.py", label="**Teaching example**  \nTry a guided comparison with bundled synthetic data.", icon="🎓", use_container_width=True)
+with st.container(key="home-card-documentation-1"):
+    st.page_link("pages/9_Teaching_Example.py", label="**Teaching example**\n\nTry a guided comparison with bundled synthetic data.", icon="🎓", use_container_width=True)

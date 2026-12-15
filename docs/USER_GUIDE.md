@@ -18,19 +18,21 @@ Bring datasets together. Explore. Turn them into clear figures. It is built with
 
 In **3. Manage library → Edit dataset**, choose a dataset, select columns to delete, then mark rows for deletion directly in the editable table. Save the changes by replacing the dataset or creating a separately named copy.
 
-In **Combine datasets**, choose one or more source datasets. Columns are aligned by name and absent values stay empty. Save the appended records as a new dataset or append them to an existing destination. M3G updates use the specialized **Combine datasets into an M3G database** workflow: map sample identifiers, reference, material type, metadata, and composition variables, validate the result, inspect the report, and confirm the update. The shipped M3G original is read-only; updates target an editable local or personal copy.
+In **Combine datasets**, choose a destination: a new DataDive dataset, an existing library dataset, or an M3G reference database. Ordinary datasets show an editable mapping table for each incoming column; align or rename fields, classify them as metadata or data, or ignore them before combining rows. Choosing M3G opens the mapping workflow for sample identifiers, reference, material type, metadata, and composition variables; validate the result, inspect the report, then confirm the update. M3G is the built-in reference database designed for Modelling Mantle Magmatism for Geochemists. The shipped original is read-only; create one named editable copy to maintain an amended reference set or a separate project collection.
 
 ## Plot gallery
 
-Use **Add to gallery** under a plot in **7. Plots & diagrams**. Open **8. Plot gallery**, select plots, and choose a horizontal, vertical, or grid arrangement. For each Cartesian panel, select **Replot with selected axes** to choose numeric X and Y fields and an optional metadata color group. The first gallery release combines Cartesian plots; ternary, spider, and other specialized figures can still be viewed individually.
+Use **Add to gallery** under a plot in **7. Plots & diagrams**. Open **8. Plot gallery**, select plots, and choose a horizontal, vertical, or grid arrangement. For each Cartesian panel, select **Replot with selected axes** to choose numeric X and Y fields and an optional metadata color group. The first gallery release combines Cartesian plots; ternary, spider, and other specialized figures can still be viewed individually. PNG and PDF downloads use Plotly static export through Kaleido and require Chrome or Chromium on the computer running DataDive.
 
 ## Managing your dataset library
 
-Datasets stay in the shared library while the current Streamlit session is open. In **3. Manage library**, choose **Save library on this computer** to save an archive at `~/.datadive/dataset_library.zip`. DataDive reloads that archive automatically when a new session starts. You can also download a ZIP backup.
+Datasets stay in the shared library while the current Streamlit session is open. In **3. Manage library**, choose **Save library on this computer** to save an archive at `~/.datadive/dataset_library.zip`. DataDive reloads that archive automatically when a new session starts. Download a ZIP backup to transfer or archive it, then choose **Load library…**. DataDive asks whether to replace the current session library or add the backup datasets to it; adding renames datasets whose names already exist. Save again to keep the loaded library across sessions.
+
+By default, the library includes the shipped M3G reference dataset and **Pyrolite Reference Compositions**, a 38-row dataset of Pyrolite's bundled reference compositions standardized to ppm and retaining their reference citations and DOIs. Either default dataset can be removed from the library if not needed.
 
 The reset option clears the current session library and removes the saved archive after you type **RESET LIBRARY**. It does not remove M3G reference libraries.
 
-For a hosted app, the saved archive is on the server and is shared between sessions. Download a backup if you need a separate personal copy.
+The public hosted app only provides the bundled M3G and Pyrolite reference datasets. It does not accept user uploads or save user libraries. Run the full DataDive app locally to work with your own data; in that mode, the archive is stored on your computer.
 
 ## Choosing between save and replace
 

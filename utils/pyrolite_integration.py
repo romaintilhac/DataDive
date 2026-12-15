@@ -3,6 +3,7 @@ Pyrolite integration for advanced geochemical analysis.
 This module provides enhanced normalization, classification, and geochemical plotting capabilities.
 """
 
+from copy import deepcopy
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
@@ -23,6 +24,34 @@ except Exception as exc:
     PYROLITE_AVAILABLE = False
     print(f"Pyrolite could not be loaded - some advanced features will be disabled: {exc}")
 
+
+def get_reference_compositions_dataset():
+    """Return every bundled Pyrolite reference composition as one library table."""
+    if not PYROLITE_AVAILABLE:
+        raise ImportError("Pyrolite not available")
+    from pyrolite.geochem.norm import all_reference_compositions
+
+    rows = []
+    for name, composition in all_reference_compositions().items():
+        composition = deepcopy(composition)
+        composition.set_units("ppm")
+        values = composition.comp
+        if isinstance(values, pd.DataFrame):
+            values = values.iloc[0] if not values.empty else pd.Series(dtype=float)
+        row = {
+            "Composition": name,
+            "Reference": composition.reference,
+            "Reservoir": composition.reservoir,
+            "Source": composition.source,
+            "Units": "ppm",
+        }
+        row.update(values.to_dict())
+        rows.append(row)
+    if not rows:
+        raise ValueError("Pyrolite did not provide any reference compositions.")
+    return pd.DataFrame(rows), ["Composition", "Reference", "Reservoir", "Source", "Units"]
+
+
 class PyroliteAnalyzer:
     """Advanced geochemical analysis using pyrolite"""
     
@@ -32,6 +61,13 @@ class PyroliteAnalyzer:
     def check_availability(self):
         """Check if pyrolite is available"""
         return self.pyrolite_available
+
+    def reference_composition_names(self):
+        """List all reference compositions bundled with the installed Pyrolite."""
+        if not self.pyrolite_available:
+            return []
+        from pyrolite.geochem.norm import all_reference_compositions
+        return sorted(all_reference_compositions())
     
     def normalize_to_reference(self, df: pd.DataFrame, 
                               reference: str = 'Chondrite_PON',

@@ -1,6 +1,7 @@
 """Statistical analysis renderer for the unified Explore and Analyze page."""
 
 import streamlit as st
+from utils.navigation import render_section_description
 
 from utils.data_status_ui import render_current_data_status
 import pandas as pd
@@ -75,7 +76,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                 target = st.selectbox("Selected plot", plot_names, key=f"{key}_target", label_visibility="collapsed")
             update_clicked = st.button("Update selected plot", key=f"{key}_update", use_container_width=True, disabled=not plot_registry)
         with action_cols[2]:
-            st.caption(f"{label} · creates a new plot or replaces the selected plot.")
+            render_section_description(f"{label} · creates a new plot or replaces the selected plot.")
         if create_clicked:
             st.session_state["_pending_plot_action"] = "create"
             return True

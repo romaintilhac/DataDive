@@ -1,5 +1,5 @@
 import streamlit as st
-from utils.navigation import render_page_intro, render_sidebar_navigation
+from utils.navigation import mark_workflow_step_complete, render_page_intro, render_section_description, render_sidebar_navigation, render_workflow_continue
 
 render_sidebar_navigation()
 import pandas as pd
@@ -20,20 +20,26 @@ online_sources = {
 # query construction and licensing; files downloaded from them are brought into
 # the same analysis workspace with source provenance attached.
 st.title("2. Online search")
-render_page_intro("Search linked geochemistry databases or retrieve GEOROC measurements directly. Save results as a named raw dataset in the shared library.")
+render_page_intro("Search linked geochemistry databases or retrieve GEOROC measurements directly.")
 st.warning("Under development: online database search and direct GEOROC API access are experimental. Availability and coverage may be limited.")
 
 source_columns = st.columns(4)
 for (source_name, (source_url, source_help)), source_column in zip(online_sources.items(), source_columns):
     with source_column:
         st.markdown(f"**{source_name}**")
-        st.caption(source_help)
+        render_section_description(source_help)
         st.link_button(f"Open {source_name}", source_url, use_container_width=True)
 
 if st.checkbox("Show GEOROC 2.0 API search", value=True, key="show_georoc_api_search"):
     st.subheader("Search GEOROC 2.0 API")
-    st.caption("Your access key is sent to the DIGIS API in the required request header and is kept only in this Streamlit session. The default endpoint is GEOROC’s documented testing environment.")
-    st.markdown("Request a personal key from [DIGIS-Info](mailto:digis-info@uni-goettingen.de). The GEOROC team describes this API as a testing service, so availability may vary.")
+    render_section_description("Your access key is sent to the DIGIS API in the required request header and is kept only in this Streamlit session. The default endpoint is GEOROC’s documented testing environment.")
+    st.markdown(
+        '<div style="font-size:1.28rem;line-height:1.45;font-weight:450;max-width:1450px;'
+        'margin:0 0 .9rem;color:#35495b;">Request a personal key from '
+        '<a href="mailto:digis-info@uni-goettingen.de">DIGIS-Info</a>. '
+        'The GEOROC team describes this API as a testing service, so availability may vary.</div>',
+        unsafe_allow_html=True,
+    )
     georoc_key = st.text_input("DIGIS GEOROC access key", type="password", key="georoc_access_key")
     api_url = st.text_input("GEOROC API base URL", value=DEFAULT_GEOROC_API, key="georoc_api_base_url")
     with st.form("georoc_search_form"):
@@ -122,6 +128,10 @@ if st.checkbox("Show GEOROC 2.0 API search", value=True, key="show_georoc_api_se
             st.success("GEOROC results are ready to save as a named raw dataset.")
 
 render_raw_dataset_save(source_label="GEOROC 2.0 API")
+pending_import = st.session_state.get("pending_dataset_import")
+if isinstance(pending_import, dict) and pending_import.get("raw_dataset_saved_name") and pending_import.get("source") == "GEOROC 2.0 API":
+    mark_workflow_step_complete(2)
 
 from utils.dataset_library_ui import render_dataset_library
 render_dataset_library()
+render_workflow_continue(2, completed=2 in st.session_state.get("workflow_completed_steps", []))

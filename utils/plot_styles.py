@@ -3,6 +3,7 @@
 import plotly.graph_objects as go
 import pandas as pd
 import streamlit as st
+from utils.navigation import render_section_description
 
 PLOT_CANVAS_WIDTH = 680
 DEFAULT_PLOT_AREA_RATIO = 1.5
@@ -112,7 +113,7 @@ def sanitize_plot_dataframe(frame):
 def render_plot_style_controls(key_prefix="plot_style"):
     """Render shared styling controls for Plotly outputs."""
     with st.expander("Plot styling", expanded=False):
-        st.caption("Changes apply automatically to every plot in this session.")
+        render_section_description("Changes apply automatically to every plot in this session.")
         st.markdown("**Axes and grid**")
         frame_col, major_col, minor_col = st.columns(3)
         show_frame = frame_col.checkbox("Show plot box", value=True, key=f"{key_prefix}_frame")
@@ -215,16 +216,18 @@ def apply_plot_style(figure, style):
                 trace.legendgrouptitle = {"text": style_title}
         figure.layout._props.pop("legend2", None)
     axis_style = {
-        "layer": "below traces",
+        "layer": "above traces",
         "showline": style["show_frame"],
         "mirror": style["show_frame"],
         "linecolor": "#444444",
         "linewidth": 1,
         "showgrid": style["show_major_grid"],
         "gridcolor": "#D8DDE3",
+        "gridwidth": 1,
         "minor": {
             "showgrid": style["show_minor_grid"],
             "gridcolor": "#ECEFF2",
+            "gridwidth": 1,
             "griddash": "dot",
             "ticks": "inside" if style["show_minor_ticks"] else "",
             "ticklen": style["minor_tick_length"],
@@ -261,8 +264,15 @@ def apply_plot_style(figure, style):
         xaxis=axis_style,
         yaxis=axis_style,
     )
+    # Apply the same grid and frame treatment to every subplot/secondary axis,
+    # rather than leaving only the primary x and y axes styled.
+    figure.update_xaxes(**axis_style)
+    figure.update_yaxes(**axis_style)
     if any(getattr(trace, "type", None) == "scatterternary" for trace in figure.data):
         ternary_tick_style = {
+            "showgrid": style["show_major_grid"],
+            "gridcolor": "#D8DDE3",
+            "gridwidth": 1,
             "ticks": "inside" if style["show_major_ticks"] else "",
             "ticklen": style["major_tick_length"],
             "tickwidth": style["major_tick_width"],

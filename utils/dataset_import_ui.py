@@ -11,6 +11,7 @@ from streamlit.components.v1 import declare_component
 from m3g import CompositionDatabase
 from utils.data_status_ui import render_current_data_status
 from utils.dataset_registry import ensure_dataset_registry, register_dataset, replace_dataset
+from utils.navigation import mark_workflow_step_complete, render_section_description
 
 _mapping_table = declare_component(
     "datadive_dataset_mapping_table",
@@ -87,6 +88,8 @@ def render_raw_dataset_save(*, source_label=None, excluded_source=None):
         actual_name = register_dataset(pending["raw_data"], raw_name, source)
         pending["raw_dataset_saved_name"] = actual_name
         st.session_state.pending_dataset_import = pending
+        if source != "GEOROC 2.0 API":
+            mark_workflow_step_complete(1)
         st.success(f"Saved raw dataset **{actual_name}**. Continue to Data mapping to create a mapped copy.")
 
 
@@ -128,7 +131,7 @@ def render_dataset_import_mapping():
         return
 
     token = hashlib.sha1(str(pending.get("signature", "pending")).encode("utf-8")).hexdigest()[:10]
-    st.caption(
+    render_section_description(
         "Review the incoming fields before adding this dataset. Map the sample identifier, preserve metadata, "
         "and map measurements to familiar geochemical variables when possible."
     )
@@ -289,7 +292,7 @@ def render_dataset_import_mapping():
     ))
     if editable_columns:
         with st.expander("Edit dataset", expanded=False):
-            st.caption("Edit the mapped sample identifier, metadata, and data columns before importing.")
+            render_section_description("Edit the mapped sample identifier, metadata, and data columns before importing.")
             edited = st.data_editor(
                 frame[editable_columns],
                 use_container_width=True,
@@ -399,6 +402,7 @@ def render_dataset_import_mapping():
             )
             action = "Replaced"
         st.session_state.last_saved_dataset_import_signature = pending.get("signature")
+        mark_workflow_step_complete(4)
         st.session_state.dataset_query_scope = actual_name
         st.session_state.dataset_import_success_message = (
             f"{action} **{actual_name}** with {len(output):,} rows and {len(output.columns):,} mapped columns."

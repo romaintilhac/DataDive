@@ -5,16 +5,19 @@ import plotly.express as px
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from utils.navigation import render_page_intro, render_sidebar_navigation
+from utils.navigation import mark_workflow_step_complete, render_page_intro, render_section_description, render_sidebar_navigation, render_workflow_continue
 
 render_sidebar_navigation()
 st.title("8. Plot gallery")
 render_page_intro("Collect plots from the visualization workspace, arrange them into panels, and export a consistent multi-panel figure.")
+st.warning("Under development: Plot gallery and multi-panel layout features are still evolving; some plot types may not be compatible yet.")
 
 gallery = st.session_state.setdefault("plot_gallery", {})
+
 if not gallery:
     st.info("No plots have been added yet. Create plots in **7. Plots & diagrams**, then choose **Add to gallery** below each plot.")
     st.page_link("pages/7_Visualizations.py", label="Go to plots and diagrams", icon="📊")
+    render_workflow_continue(8, completed=False)
     st.stop()
 
 st.header("Gallery plots")
@@ -96,7 +99,7 @@ if chosen:
                     panels.append((name, fig, "xy"))
                 else:
                     incompatible.append(name)
-                    st.caption("This plot can be viewed here but is not yet compatible with Cartesian panel composition.")
+                    render_section_description("This plot can be viewed here but is not yet compatible with Cartesian panel composition.")
 
     panel_rows = (len(panels) + int(columns) - 1) // int(columns)
     if panels:
@@ -119,8 +122,10 @@ if chosen:
         canvas_height = max(420, round((panel_width / panel_ratio + 80) * panel_rows))
         combined.update_layout(width=canvas_width, height=canvas_height, showlegend=True, margin=dict(l=60, r=35, t=80, b=55))
         st.plotly_chart(combined, use_container_width=False, key="gallery_combined_panel_figure")
+        mark_workflow_step_complete(8)
         st.download_button("Download panel figure as HTML", combined.to_html(include_plotlyjs="cdn").encode("utf-8"), file_name="datadive_panel_figure.html", mime="text/html", type="primary")
     if incompatible:
         st.info("Ternary, spider, and other specialized plots are currently available individually; Cartesian panel composition is implemented first.")
 else:
     st.info("Select plots above to arrange them as a panel figure.")
+render_workflow_continue(8, completed=8 in st.session_state.get("workflow_completed_steps", []))

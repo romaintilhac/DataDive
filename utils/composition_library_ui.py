@@ -12,7 +12,7 @@ from streamlit.components.v1 import declare_component
 from m3g import CompositionDatabase, DatabaseManager, DatabaseUpdater
 from utils.dataset_registry import register_dataset
 from utils.dataset_registry import ensure_dataset_registry
-from utils.navigation import render_page_intro
+from utils.navigation import render_section_description
 
 _role_chips = declare_component(
     "datadive_m3g_mapping_role_chips",
@@ -36,10 +36,6 @@ def _bundled_database():
 def _database_for_target(target, manager):
     if target == LOCAL_BUILTIN_LABEL:
         return CompositionDatabase(LOCAL_BUILTIN_NAME)
-    if target == "Personal default database":
-        return CompositionDatabase(
-            manager.default_database_path(), manager.default_definitions_path()
-        )
     return CompositionDatabase(target)
 
 
@@ -49,8 +45,6 @@ def _target_paths(target, manager):
         if paths is None:
             raise FileNotFoundError("The editable local built-in copy does not exist.")
         return paths
-    if target == "Personal default database":
-        return manager.default_database_path(), manager.default_definitions_path()
     paths = manager.database_paths(target)
     if paths is None:
         raise FileNotFoundError(f"Saved library {target!r} could not be found.")
@@ -70,10 +64,9 @@ def _use_database(database, label, dataset_name=None):
 
 def render_composition_library():
     manager = DatabaseManager()
-    st.subheader("M3G database")
-    render_page_intro(
-        "Browse M3G references, add a reference dataset to your workspace, or manage the local libraries used by this installation."
-    )
+    st.subheader("Manage M3G database")
+    render_section_description("M3G (Modelling Mantle Magmatism for Geochemists) is the built-in reference database. Browse its data, add it to this session, or create an editable copy.")
+    st.warning("Under development: M3G and its database are still under development; available data and features may change.")
 
     bundled = None
     try:
@@ -81,18 +74,12 @@ def render_composition_library():
     except Exception as exc:
         st.error(f"Could not load the bundled M3G database: {exc}")
 
-    default_exists = (
-        manager.default_database_path().is_file()
-        and manager.default_definitions_path().is_file()
-    )
     all_saved_names = manager.list_databases()
     local_builtin_exists = LOCAL_BUILTIN_NAME in all_saved_names
     saved_names = [name for name in all_saved_names if name != LOCAL_BUILTIN_NAME]
     choices = [SHIPPED_BUILTIN_LABEL]
     if local_builtin_exists:
         choices.append(LOCAL_BUILTIN_LABEL)
-    if default_exists:
-        choices.append("Personal default database")
     choices.extend(saved_names)
 
     with st.expander("Browse and add M3G reference data", expanded=True):
@@ -106,21 +93,25 @@ def render_composition_library():
             else:
                 selected_db = _database_for_target(selected, manager)
             if selected_db is not None:
-                preview_col, action_col = st.columns([3, 1])
-                with preview_col:
-                    st.write(
-                        f"**{len(selected_db):,} records** · "
-                        f"**{len(selected_db.composition_columns)} composition variables** · "
-                        f"types: {', '.join(selected_db.available_types()) or 'not specified'}"
-                    )
-                    st.dataframe(selected_db.df, use_container_width=True, hide_index=True)
-                with action_col:
+                st.write(
+                    f"**{len(selected_db):,} records** · "
+                    f"**{len(selected_db.composition_columns)} composition variables** · "
+                    f"types: {', '.join(selected_db.available_types()) or 'not specified'}"
+                )
+                st.dataframe(selected_db.df, use_container_width=True, hide_index=True)
+                st.download_button(
+                    "Download selected database", selected_db.df.to_csv(index=False).encode("utf-8"),
+                    file_name=f"{selected.replace(' ', '_').lower()}.csv",
+                    mime="text/csv", key="download_m3g_database", use_container_width=True,
+                )
+
+                use_col, copy_col = st.columns(2)
+                with use_col, st.container(border=True):
                     st.markdown("**Use in this session**")
-                    st.caption("Adds a working dataset for this DataDive session. This does not save a reusable M3G library.")
+                    render_section_description("Adds a working dataset for this DataDive session. This does not save a reusable M3G library.")
                     suggested_name = {
                         SHIPPED_BUILTIN_LABEL: "M3G Built-in Reference",
                         LOCAL_BUILTIN_LABEL: "M3G Built-in (local)",
-                        "Personal default database": "M3G Personal Default",
                     }.get(selected, selected)
                     dataset_name = st.text_input(
                         "Session dataset name",
@@ -129,85 +120,52 @@ def render_composition_library():
                     )
                     if st.button("Add to session datasets", type="primary", key="load_m3g_database", use_container_width=True):
                         _use_database(selected_db, selected, dataset_name.strip())
-                    st.download_button(
-                        "Download selected database", selected_db.df.to_csv(index=False).encode("utf-8"),
-                        file_name=f"{selected.replace(' ', '_').lower()}.csv",
-                        mime="text/csv", key="download_m3g_database", use_container_width=True,
-                    )
+                with copy_col, st.container(border=True):
+                    if bundled is not None:
+                        st.markdown("**Create an editable copy**")
+                        render_section_description("Creates a persistent, user-named copy of the shipped M3G references. Maintain or update this copy independently from the read-only original.")
+                        clone_name = st.text_input(
+                            "Library name", value="M3G_Reference_Copy", key="m3g_clone_name",
+                            placeholder="New library name",
+                        )
+                        if st.button("Create editable M3G copy", type="primary", key="clone_bundled_database", use_container_width=True):
+                            try:
+                                location = manager.add_database(clone_name, bundled)
+                                st.success(f"Created {clone_name} at {location}.")
+                            except FileExistsError:
+                                st.error("That name already exists. Choose a new name to preserve it.")
+                            except Exception as exc:
+                                st.error(f"Could not create editable copy: {exc}")
+                    else:
+                        st.info("The shipped M3G source is unavailable, so an editable copy cannot be created.")
         except Exception as exc:
             st.error(f"Could not open database: {exc}")
 
-    st.subheader("Manage M3G database")
-    if bundled is not None:
-        st.caption("The shipped original is read-only. These controls create local or personal copies; database updates are validated and backed up.")
-        built_in_col, personal_col, default_col = st.columns(3)
-        with built_in_col:
-            with st.container(border=True):
-                st.markdown("**Local copy of shipped references**")
-                st.caption("A reserved, locally editable counterpart to the shipped M3G reference set. Use this if you want to maintain your own amended version of those references. It never changes the packaged original; updating this copy requires an extra confirmation.")
-                if local_builtin_exists:
-                    st.success("Local counterpart already exists. Select it in Browse to use it, or choose it as the update target below.")
-                elif st.button("Create local M3G copy", type="primary", key="create_local_builtin", use_container_width=True):
-                    try:
-                        location = manager.add_database(LOCAL_BUILTIN_NAME, bundled)
-                        st.success(f"Created the editable copy at {location}.")
-                    except FileExistsError:
-                        st.error("The local copy already exists. Refresh the page to use it.")
-                    except Exception as exc:
-                        st.error(f"Could not create editable copy: {exc}")
-        with personal_col:
-            with st.container(border=True):
-                st.markdown("**Create a separate personal library**")
-                st.caption("A separate, user-named M3G collection for another project or compilation. It persists between sessions and can be updated independently of the shipped references.")
-                clone_name = st.text_input(
-                    "New library name", value="M3G_Reference_Copy", key="m3g_clone_name",
-                    label_visibility="collapsed", placeholder="New library name",
-                )
-                if st.button("Save personal M3G library", key="clone_bundled_database", use_container_width=True):
-                    try:
-                        location = manager.add_database(clone_name, bundled)
-                        st.success(f"Created {clone_name} at {location}.")
-                    except FileExistsError:
-                        st.error("That name already exists. Choose a new name to preserve it.")
-                    except Exception as exc:
-                        st.error(f"Could not create personal library: {exc}")
-        with default_col:
-            with st.container(border=True):
-                st.markdown("**Personal default database**")
-                st.caption("Install the shipped reference as your default, or restore the previous default after an install.")
-                if st.button("Install as personal default", key="install_bundled_default", use_container_width=True):
-                    try:
-                        manager.install(bundled)
-                        st.success("Installed as your personal default. Any previous default was backed up.")
-                    except Exception as exc:
-                        st.error(f"Could not install the personal default: {exc}")
-                default_backups = [
-                    manager.default_database_path().with_suffix(".csv.bak"),
-                    manager.default_definitions_path().with_suffix(".csv.bak"),
-                ]
-                if all(path.is_file() for path in default_backups):
-                    if st.button("Restore previous default", key="restore_personal_default", use_container_width=True):
-                        try:
-                            manager.restore_backup()
-                            st.success("Restored the previous personal default database and definitions.")
-                        except Exception as exc:
-                            st.error(f"Could not restore the personal default: {exc}")
+    render_section_description("The shipped original is read-only. Editable copies are independent and can be updated after validation.")
 
-    st.subheader("Combine datasets into an M3G database")
-    st.caption(
-        "This is the M3G-specific combine workflow: choose a dataset already in the shared library, map its identifiers, metadata, and composition columns, validate it, then confirm the append to a local M3G copy. Existing records are preserved and duplicate records are rejected. Use the general Combine datasets section above for ordinary dataset merges."
-    )
+def render_m3g_dataset_combination():
+    """Map, validate, and append one library dataset to an M3G database."""
+    manager = DatabaseManager()
+    bundled = None
+    try:
+        bundled = _bundled_database()
+    except Exception as exc:
+        st.error(f"Could not load the bundled M3G definitions: {exc}")
+    all_saved_names = manager.list_databases()
+    local_builtin_exists = LOCAL_BUILTIN_NAME in all_saved_names
+    saved_names = [name for name in all_saved_names if name != LOCAL_BUILTIN_NAME]
+    st.markdown("#### Map and validate for M3G")
+    render_section_description("Select a source dataset, map its identifiers, metadata, and composition columns, validate the mapping, then confirm the append to an editable M3G library. The shipped original remains read-only.")
     dataset_library = ensure_dataset_registry()
     dataset_names = list(dataset_library)
     if not dataset_names:
-        st.info("Import or search for a dataset in Modules 1 or 2 first. It will appear here as a possible M3G update source.")
-        _show_saved_libraries(manager)
+        st.info("Import a source dataset first. It will be available here for mapping into the selected M3G library.")
         return
 
     if st.session_state.get("composition_source_dataset") not in dataset_names:
         st.session_state["composition_source_dataset"] = dataset_names[0]
     source_dataset_name = st.selectbox(
-        "Dataset to add to an M3G library", dataset_names,
+        "Source dataset to map into M3G", dataset_names,
         index=dataset_names.index(st.session_state["composition_source_dataset"]),
         key="composition_source_dataset",
     )
@@ -219,7 +177,6 @@ def render_composition_library():
         columns = list(source.columns)
         if not columns:
             st.error("The selected dataset has no columns.")
-            _show_saved_libraries(manager)
             return
 
         metadata_fields = list(bundled.metadata_columns) if bundled is not None else ["lithology", "source"]
@@ -267,7 +224,7 @@ def render_composition_library():
         type_source = type_choice if type_choice in columns else None
         fixed_type_value = type_choice.split(": ", 1)[1] if type_choice in fixed_type_values else "bulk"
         if reference_source == "Use a fixed value":
-            st.caption("All imported records will use the reference value entered above.")
+            render_section_description("All imported records will use the reference value entered above.")
 
         used_sources = {
             value for value in (name_source, reference_source, type_source)
@@ -275,7 +232,7 @@ def render_composition_library():
         }
         metadata_mapping = {}
         with st.expander("Map optional M3G metadata fields", expanded=False):
-            st.caption("These fields use the names already defined in the bundled M3G database.")
+            render_section_description("These fields use the names already defined in the bundled M3G database.")
             for start in range(0, len(metadata_fields), 2):
                 field_columns = st.columns(2)
                 for field_col, field in zip(field_columns, metadata_fields[start:start + 2]):
@@ -323,7 +280,7 @@ def render_composition_library():
         variable_mapping = {}
         if variable_columns:
             with st.expander("Map selected data columns to M3G variables", expanded=False):
-                st.caption("Detected matches are preselected. Keep the incoming name for a new variable.")
+                render_section_description("Detected matches are preselected. Keep the incoming name for a new variable.")
                 for start in range(0, len(variable_columns), 2):
                     map_columns = st.columns(2)
                     for map_col, incoming in zip(map_columns, variable_columns[start:start + 2]):
@@ -363,7 +320,7 @@ def render_composition_library():
             selected_sources.append("__DataDive_material_type")
 
         with st.expander("Edit dataset", expanded=False):
-            st.caption("Edit only the fields selected above. M3G will check identifiers, metadata, and numeric measurements before updating a library.")
+            render_section_description("Edit only the fields selected above. M3G will check identifiers, metadata, and numeric measurements before updating a library.")
             edited_values = st.data_editor(
                 source_for_editor[selected_sources], use_container_width=True,
                 hide_index=True, num_rows="fixed",
@@ -430,53 +387,18 @@ def render_composition_library():
 
             if report["is_valid"]:
                 st.markdown("#### 2. Update an existing M3G library")
-                st.caption(
+                render_section_description(
                     "This is the database-maintenance action: choose the library, preview the proposed append, "
                     "then confirm it. New records are appended; matching existing records are rejected as duplicates "
                     "and are not edited in place."
                 )
                 _render_update_controls(
-                    manager, saved_names, default_exists, local_builtin_exists, import_signature
+                    manager, saved_names, local_builtin_exists, import_signature
                 )
 
-                st.markdown("#### 3. Other ways to use these valid records")
-                save_col, use_col = st.columns(2)
-                with save_col:
-                    with st.container(border=True):
-                        st.markdown("**Save as a new personal M3G library**")
-                        new_name = st.text_input(
-                            "New library name", value="My_Reference_Data", key="composition_library_name"
-                        )
-                        if st.button("Save as new M3G library", type="primary", key="save_composition_library", use_container_width=True):
-                            try:
-                                imported_db = _staged_import_database()
-                                location = manager.add_database(new_name, imported_db)
-                                st.success(f"Saved {len(imported_db)} records to {location}.")
-                            except FileExistsError:
-                                st.error("That name already exists. Choose another name or use the update action below.")
-                            except Exception as exc:
-                                st.error(f"Could not save library: {exc}")
-                with use_col:
-                    with st.container(border=True):
-                        st.markdown("**Add these records to DataDive**")
-                        st.caption("Adds the imported compositions as a named dataset. Choose its analysis or comparison role in the dataset library below.")
-                        if st.button("Add as analysis/comparison dataset", type="primary", key="send_compositions_to_analysis", use_container_width=True):
-                            analysis_df = imported_df.rename(columns={"name": "Sample"}).copy()
-                            imported_metadata = [
-                                "Sample" if column == "name" else column
-                                for column in st.session_state.composition_import_metadata
-                            ]
-                            dataset_name = register_dataset(
-                                analysis_df,
-                                "M3G imported compositions",
-                                metadata_columns=imported_metadata + ["Sample"],
-                            )
-                            st.success(f"Added records as dataset **{dataset_name}**.")
 
     except Exception as exc:
         st.error(f"Could not read or validate the selected dataset: {exc}")
-
-    _show_saved_libraries(manager)
 
 
 def _staged_import_database():
@@ -490,17 +412,15 @@ def _staged_import_database():
     )
 
 
-def _render_update_controls(manager, saved_names, default_exists, local_builtin_exists, import_signature):
+def _render_update_controls(manager, saved_names, local_builtin_exists, import_signature):
     targets = list(saved_names)
-    if default_exists:
-        targets.insert(0, "Personal default database")
     if local_builtin_exists:
         targets.insert(0, LOCAL_BUILTIN_LABEL)
     if not targets:
-        st.info("Create an editable local built-in copy, a named library, or a personal default before updating a database.")
+        st.info("Create an editable copy or named library before updating a database.")
         return
 
-    st.caption("Select the destination, review the validation report, then confirm the append. Existing records are preserved and backups are made before writing.")
+    render_section_description("Select the destination, review the validation report, then confirm the append. Existing records are preserved and backups are made before writing.")
     target = st.selectbox("M3G library to update", targets, key="composition_update_target")
     validation_key = "composition_update_validation"
     if st.button("Check and preview this update", type="primary", key="validate_database_update"):
@@ -563,20 +483,3 @@ def _render_update_controls(manager, saved_names, default_exists, local_builtin_
                     )
                 except Exception as exc:
                     st.error(f"Update was not committed: {exc}")
-
-
-def _show_saved_libraries(manager):
-    saved = [name for name in manager.list_databases() if name != LOCAL_BUILTIN_NAME]
-    if saved:
-        st.divider()
-        st.subheader("Add an existing personal library")
-        library_col, action_col = st.columns([3, 1])
-        with library_col:
-            selected = st.selectbox("Saved M3G library", saved, key="saved_composition_library")
-        with action_col:
-            st.markdown(" ")
-            if st.button("Add as dataset", key="load_saved_composition_library", use_container_width=True):
-                try:
-                    _use_database(CompositionDatabase(selected), selected)
-                except Exception as exc:
-                    st.error(f"Could not open library: {exc}")

@@ -7,7 +7,7 @@ Bring datasets together. Explore. Turn them into clear figures. It combines a St
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) once, then from this folder:
 
 ```bash
-uv sync --locked
+uv sync
 uv run streamlit run app.py
 ```
 
@@ -27,7 +27,7 @@ Online database search is under development. The shipped M3G original is read-on
 
 ## Data privacy and sharing
 
-For unpublished or sensitive data, run DataDive locally: the analysis stays on the computer running the app. A hosted deployment processes uploaded data on the hosting service. To share a hosted version with students, publish this repository to GitHub and deploy `app.py` with Streamlit Community Cloud; keep private or sensitive datasets out of that hosted app.
+The public Streamlit deployment sets the `DATADIVE_PUBLIC_MODE = true` secret. That mode only browses or downloads the bundled M3G and Pyrolite reference datasets; it has no user file upload or library save controls. Run `app.py` locally without that secret for file upload, processing, plotting, or analysis of your own datasets; those files remain on the computer running the app.
 
 ## M3G composition model
 

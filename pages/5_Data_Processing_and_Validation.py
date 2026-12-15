@@ -15,17 +15,14 @@ from utils.dataset_registry import (
 )
 from utils.data_status_ui import render_current_data_status
 from utils.dataset_library_ui import render_dataset_library
-from utils.navigation import render_page_intro, render_sidebar_navigation
+from utils.navigation import mark_workflow_step_complete, render_page_intro, render_section_description, render_sidebar_navigation, render_workflow_continue
 from utils.pyrolite_integration import PyroliteAnalyzer
 
 
 render_sidebar_navigation()
 
 st.title("5. Data processing and validation")
-render_page_intro(
-    "Choose a dataset, then run only the calculations you need. Each calculation checks "
-    "its own input columns when you request it. Use Data query to filter or subset records."
-)
+render_page_intro("Clean and curate datasets, perform calculations or normalizations.")
 
 
 def numeric_inputs(frame: pd.DataFrame, required: list[str]):
@@ -66,6 +63,7 @@ if not dataset_names:
     st.warning("No datasets are in the library yet. Add one on **1. File upload** or **3. Manage library**.")
     if st.button("Open File upload", type="primary"):
         st.switch_page("pages/1_Data_Import.py")
+    render_workflow_continue(5, completed=False)
     st.stop()
 
 if st.session_state.get("processing_dataset_selector") not in dataset_names:
@@ -78,6 +76,7 @@ source_dataset = ensure_dataset_registry().get(selected_name, {})
 main_df = source_dataset.get("data")
 if main_df is None:
     st.error(f"The library entry **{selected_name}** has no data table.")
+    render_workflow_continue(5, completed=False)
     st.stop()
 
 if (
@@ -94,7 +93,7 @@ data_processor = st.session_state.setdefault("data_processor", DataProcessor())
 pyrolite_analyzer = st.session_state.setdefault("pyrolite_analyzer", PyroliteAnalyzer())
 
 st.header("Clean working result")
-st.markdown("Cleaning affects the current working result. Save it as a new library dataset or replace the source below when ready.")
+render_section_description("Cleaning affects the current working result. Save it as a new library dataset or replace the source below when ready.")
 with st.container(border=True):
     clean_col, fill_col = st.columns(2)
     with clean_col:
@@ -152,7 +151,7 @@ with st.container(border=True):
             fill_columns = []
             fill_strategy = "Leave as NA"
             custom_fill_values = {}
-        st.caption("Text and metadata columns are never changed by this numeric fill task.")
+        render_section_description("Text and metadata columns are never changed by this numeric fill task.")
     if st.button("Apply selected cleaning", key="clean_working_result", type="primary"):
         cleaned = df.copy()
         if drop_empty_rows:
@@ -383,7 +382,7 @@ with isotope_tab:
 
 with norm_tab:
     st.subheader("Element normalization")
-    st.caption("Normalization creates separate suffixed columns and leaves source measurements intact.")
+    render_section_description("Normalization creates separate suffixed columns and leaves source measurements intact.")
     ree_elements = ["La", "Ce", "Pr", "Nd", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu"]
     trace_elements = ["Ba", "Th", "U", "Nb", "Ta", "La", "Ce", "Pr", "Nd", "Sr", "Sm", "Zr", "Hf"]
     norm_col1, norm_col2, norm_col3 = st.columns(3)
@@ -391,9 +390,9 @@ with norm_tab:
     normalize_ree_pm = norm_col2.checkbox("REE → primitive mantle", help="Uses available REE columns.")
     normalize_trace_pm = norm_col3.checkbox("Trace elements → primitive mantle", help="Uses available trace element columns.")
     if pyrolite_analyzer.check_availability():
-        st.caption("Pyrolite is installed; standard normalization is available for this dataset.")
+        render_section_description("Pyrolite is installed; standard normalization is available for this dataset.")
     else:
-        st.caption("Pyrolite is not installed; DataDive’s built-in normalization is available.")
+        render_section_description("Pyrolite is not installed; DataDive’s built-in normalization is available.")
 
     if st.button(
         "Normalize selected elements", type="primary", key="run_normalization",
@@ -479,6 +478,7 @@ if has_working_result:
                 replace_dataset(selected_name, processed_df, metadata_columns=metadata_columns)
                 st.session_state.processed_data = processed_df.copy()
                 st.success(f"Replaced **{selected_name}** in the dataset library.")
+            mark_workflow_step_complete(5)
 
     with download_col:
         csv = data_processor.export_data(processed_df, "processed_data.csv", "csv")
@@ -491,3 +491,4 @@ else:
     st.info("Run a calculation to create a working result. The selected library dataset remains unchanged until you save or replace it.")
 
 render_dataset_library()
+render_workflow_continue(5, completed=5 in st.session_state.get("workflow_completed_steps", []))

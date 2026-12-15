@@ -15,6 +15,8 @@ import streamlit as st
 LIBRARY_FORMAT_VERSION = 1
 SHIPPED_M3G_DATASET_NAME = "M3G Shipped Reference"
 SHIPPED_M3G_DATASET_SOURCE = "Bundled M3G shipped reference database"
+PYROLITE_REFERENCE_DATASET_NAME = "Pyrolite Reference Compositions"
+PYROLITE_REFERENCE_DATASET_SOURCE = "Bundled Pyrolite reference compositions"
 
 
 def local_dataset_library_path() -> Path:
@@ -51,10 +53,11 @@ def serialize_dataset_library(library: dict | None = None) -> bytes:
     return output.getvalue()
 
 
-def _read_dataset_library(path: Path) -> tuple[dict, str, list[str]]:
+def _read_dataset_library(path: Path | bytes) -> tuple[dict, str, list[str]]:
     """Read a saved library archive without loading executable objects."""
     datasets = {}
-    with zipfile.ZipFile(path, "r") as archive:
+    source = BytesIO(path) if isinstance(path, bytes) else path
+    with zipfile.ZipFile(source, "r") as archive:
         manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
         if manifest.get("format_version") != LIBRARY_FORMAT_VERSION:
             raise ValueError("This library archive uses an unsupported format version.")
@@ -85,6 +88,43 @@ def _read_dataset_library(path: Path) -> tuple[dict, str, list[str]]:
     )
 
 
+def load_dataset_library_archive(archive_bytes: bytes, *, merge: bool = False) -> tuple[int, str]:
+    """Load a portable library into the current session, replacing or merging."""
+    imported, imported_name, removed_defaults = _read_dataset_library(archive_bytes)
+    if not imported:
+        raise ValueError("The selected archive contains no datasets.")
+
+    library = ensure_dataset_registry()
+    if merge:
+        for name, item in imported.items():
+            target_name = name
+            suffix = 2
+            while target_name in library:
+                target_name = f"{name} ({suffix})"
+                suffix += 1
+            library[target_name] = item
+        current_removed = st.session_state.setdefault("removed_default_datasets", [])
+        st.session_state["removed_default_datasets"] = list(dict.fromkeys(current_removed + removed_defaults))
+    else:
+        library.clear()
+        library.update(imported)
+        st.session_state["removed_default_datasets"] = removed_defaults
+        st.session_state["_pending_dataset_library_name"] = imported_name
+
+    st.session_state["comparison_dataset_names"] = []
+    st.session_state.pop("processed_data", None)
+    st.session_state.pop("analysis_data", None)
+    st.session_state.pop("_query_result_cache", None)
+    st.session_state.pop("_query_scope_cache", None)
+    st.session_state["query_dataset_names"] = []
+    if library:
+        activate_main_dataset(next(iter(library)))
+    else:
+        st.session_state["main_dataset_name"] = None
+        st.session_state["main_data"] = None
+    return len(imported), imported_name
+
+
 def _shipped_m3g_dataset() -> tuple[pd.DataFrame, list[str]]:
     """Load the packaged M3G reference table as an analysis-ready dataset."""
     from importlib import resources
@@ -100,6 +140,14 @@ def _shipped_m3g_dataset() -> tuple[pd.DataFrame, list[str]]:
         column for column in database.metadata_columns if column in data.columns
     ]
     return data, list(dict.fromkeys(column for column in metadata if column in data.columns))
+
+
+def _shipped_pyrolite_dataset() -> tuple[pd.DataFrame, list[str]]:
+    """Load DataDive's snapshot of the reference compositions bundled by Pyrolite."""
+    path = Path(__file__).resolve().parent / "data" / "pyrolite_reference_compositions.csv"
+    data = pd.read_csv(path)
+    metadata = ["Composition", "Reference", "Reservoir", "Source", "Units", "Citation", "DOI"]
+    return data, [column for column in metadata if column in data.columns]
 
 
 def save_dataset_library_locally() -> Path:
@@ -125,10 +173,11 @@ def reset_dataset_library_locally() -> None:
     ):
         st.session_state.pop(key, None)
     st.session_state["comparison_dataset_names"] = []
-    st.session_state["dataset_library_name"] = "My DataDive library"
+    st.session_state["_pending_dataset_library_name"] = "My DataDive library"
     st.session_state["removed_default_datasets"] = []
     st.session_state["_dataset_library_autoload_attempted"] = True
     st.session_state["_shipped_m3g_seed_attempted"] = False
+    st.session_state["_pyrolite_reference_seed_attempted"] = False
 
 
 def _infer_metadata_columns(data: pd.DataFrame) -> list[str]:
@@ -194,6 +243,24 @@ def ensure_dataset_registry() -> dict:
                 }
             except Exception as exc:
                 st.session_state["shipped_m3g_load_error"] = str(exc)
+
+    if not st.session_state.get("_pyrolite_reference_seed_attempted"):
+        st.session_state["_pyrolite_reference_seed_attempted"] = True
+        removed_defaults = st.session_state.get("removed_default_datasets", [])
+        if (
+            PYROLITE_REFERENCE_DATASET_NAME not in library
+            and PYROLITE_REFERENCE_DATASET_NAME not in removed_defaults
+        ):
+            try:
+                data, metadata = _shipped_pyrolite_dataset()
+                library[PYROLITE_REFERENCE_DATASET_NAME] = {
+                    "data": data,
+                    "source": PYROLITE_REFERENCE_DATASET_SOURCE,
+                    "filename": "",
+                    "metadata_columns": metadata,
+                }
+            except Exception as exc:
+                st.session_state["pyrolite_reference_load_error"] = str(exc)
     active_name = st.session_state.get("main_dataset_name")
     active_data = st.session_state.get("main_data")
     if active_name in library and isinstance(active_data, pd.DataFrame):
@@ -277,7 +344,7 @@ def activate_main_dataset(name: str) -> None:
 def remove_dataset(name: str) -> None:
     library = ensure_dataset_registry()
     item = library.get(name, {})
-    if item.get("source") == SHIPPED_M3G_DATASET_SOURCE:
+    if item.get("source") in {SHIPPED_M3G_DATASET_SOURCE, PYROLITE_REFERENCE_DATASET_SOURCE}:
         removed_defaults = st.session_state.setdefault("removed_default_datasets", [])
         if name not in removed_defaults:
             removed_defaults.append(name)

@@ -2,6 +2,20 @@ import streamlit as st
 
 st.set_page_config(page_title="DataDive", page_icon="🧪", layout="wide")
 
+# The public Community Cloud app sets this secret and only serves bundled
+# reference data. A local run without the secret gets the full DataDive app.
+try:
+    public_reference_mode = st.secrets.get("DATADIVE_PUBLIC_MODE", False) is True
+except Exception:
+    public_reference_mode = False
+
+if public_reference_mode:
+    st.navigation(
+        [st.Page("public_app.py", title="Reference data", default=True)],
+        position="hidden",
+    ).run()
+    st.stop()
+
 navigation = st.navigation(
     {
         "Home": [st.Page("pages/0_Home.py", title="Home", icon="🏠", default=True)],
