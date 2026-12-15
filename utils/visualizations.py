@@ -144,7 +144,7 @@ class GeochemicalPlotter:
         symbol_map = symbol_map or {}
         
         # Plot each sample
-        for idx, row in df.iterrows():
+        for row_position, (idx, row) in enumerate(df.iterrows()):
             y_values = []
             x_labels = []
             
@@ -163,6 +163,7 @@ class GeochemicalPlotter:
                 fig.add_trace(go.Scatter(
                     x=x_labels,
                     y=y_values,
+                    customdata=[[row_position]] * len(y_values),
                     mode='lines+markers',
                     name=group_name,
                     line=dict(color=line_color),
@@ -217,7 +218,7 @@ class GeochemicalPlotter:
         symbol_map = symbol_map or {}
         
         # Plot each sample
-        for idx, row in df.iterrows():
+        for row_position, (idx, row) in enumerate(df.iterrows()):
             y_values = []
             x_labels = []
             
@@ -236,6 +237,7 @@ class GeochemicalPlotter:
                 fig.add_trace(go.Scatter(
                     x=x_labels,
                     y=y_values,
+                    customdata=[[row_position]] * len(y_values),
                     mode='lines+markers',
                     name=group_name,
                     line=dict(color=line_color),

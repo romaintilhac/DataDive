@@ -109,7 +109,7 @@ class PyroliteAnalyzer:
         
         # Create traces
         if color_col and color_col in df.columns:
-            unique_groups = df[color_col].unique()
+            unique_groups = df[color_col].dropna().unique()
             colors = px.colors.qualitative.Set1
             color_map = color_map or {}
             symbol_map = symbol_map or {}

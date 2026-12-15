@@ -16,7 +16,7 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
-from utils.plot_styles import add_separate_encoding_legends
+from utils.plot_styles import add_separate_encoding_legends, sanitize_plot_dataframe
 
 
 if "main_data" not in st.session_state:
@@ -47,7 +47,55 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         df = st.session_state.main_data.copy()
         st.info("📋 Using raw data - consider processing data first for additional analysis options")
 
+    df = sanitize_plot_dataframe(df)
+
     render_current_data_status(df)
+
+    plot_registry = st.session_state.setdefault("visual_plot_registry", {})
+    for key in list(st.session_state.keys()):
+        if key.endswith("_plot"):
+            figure = st.session_state.get(key)
+            if hasattr(figure, "to_plotly_json"):
+                plot_registry.setdefault(key.removesuffix("_plot").replace("_", " ").title(), figure)
+    plot_actions = ["Create new plot"] + (["Update selected plot"] if plot_registry else [])
+    if st.session_state.get("visual_plot_action") not in plot_actions:
+        st.session_state["visual_plot_action"] = plot_actions[0]
+    with st.container(border=True):
+        st.markdown("**Plot output**")
+        action_col, target_col = st.columns([1, 2])
+        with action_col:
+            plot_action = st.radio("When you create a plot", plot_actions, horizontal=True, key="visual_plot_action")
+        with target_col:
+            if plot_action == "Update selected plot":
+                plot_names = list(plot_registry)
+                if st.session_state.get("visual_plot_target") not in plot_names:
+                    st.session_state["visual_plot_target"] = plot_names[0]
+                st.selectbox("Selected plot to update", plot_names, key="visual_plot_target")
+            else:
+                st.text_input("New plot name (optional)", key="visual_new_plot_name", placeholder="Uses the plot type as its name")
+
+    def plot_button(label, key):
+        if st.session_state.get("visual_plot_action") == "Update selected plot":
+            label = "Update selected plot"
+        return st.button(label, type="primary", key=key)
+
+    def record_plot(figure, plot_type, legacy_key):
+        if st.session_state.get("visual_plot_action") == "Update selected plot" and plot_registry:
+            name = st.session_state.get("visual_plot_target", next(iter(plot_registry)))
+            plot_registry[name] = figure
+            st.success(f"Updated plot {name}.")
+        else:
+            base = st.session_state.get("visual_new_plot_name", "").strip() or plot_type
+            name = base
+            index = 2
+            while name in plot_registry:
+                name = f"{base} ({index})"
+                index += 1
+            plot_registry[name] = figure
+            st.session_state["visual_plot_target"] = name
+            st.success(f"Created plot {name}.")
+        st.session_state[legacy_key] = figure
+        st.session_state["current_plot"] = figure
 
     # Get numeric and categorical columns
     numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
@@ -146,7 +194,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             # Normality tests
             test_normality = st.checkbox("Test for normality", value=True)
         
-            if st.button("Analyze Distribution", type="primary"):
+            if plot_button("Analyze Distribution", "create_distribution_plot"):
                 if dist_column in df.columns:
                     # Create distribution plot
                     if group_by_dist != 'None':
@@ -166,7 +214,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                         )
                 
                     fig.update_layout(template='plotly_white')
-                    st.session_state.dist_plot = fig
+                    record_plot(fig, f"Distribution of {dist_column}", "dist_plot")
                 
                     # Normality tests
                     if test_normality:
@@ -237,7 +285,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             # Significance level
             alpha = st.slider("Significance level (α)", 0.01, 0.10, 0.05, 0.01)
         
-            if st.button("Calculate Correlations", type="primary"):
+            if plot_button("Calculate Correlations", "create_stat_correlation_plot"):
                 if len(corr_columns) >= 2:
                     # Calculate correlation matrix
                     corr_matrix = df[corr_columns].corr(method=corr_method)
@@ -275,7 +323,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                     )
                 
                     fig.update_layout(width=600, height=600, template='plotly_white')
-                    st.session_state.corr_heatmap = fig
+                    record_plot(fig, "Statistical correlation heatmap", "corr_heatmap")
                 
                     st.success("✅ Correlation analysis completed!")
                 else:
@@ -324,7 +372,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             var1 = st.selectbox("Variable 1", numeric_cols, key="pair_var1")
             var2 = st.selectbox("Variable 2", numeric_cols, index=1 if len(numeric_cols) > 1 else 0, key="pair_var2")
 
-            if st.button("Analyze Pair", type="primary"):
+            if plot_button("Analyze Pair", "create_pair_plot"):
                 if var1 != var2:
                     # Create scatter plot
                     fig = px.scatter(
@@ -344,7 +392,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                         color_map=color_map, symbol_map=symbol_map,
                     )
                     fig.update_layout(template='plotly_white')
-                    st.session_state.pair_plot = fig
+                    record_plot(fig, f"{var2} vs {var1}", "pair_plot")
                 
                     # Calculate correlation and regression statistics
                     correlation, p_value = pearsonr(df[var1].dropna(), df[var2].dropna())
@@ -593,7 +641,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         
             standardize = st.checkbox("Standardize variables", value=True)
 
-            if st.button("Perform PCA", type="primary"):
+            if plot_button("Perform PCA", "create_pca_plot"):
                 if len(pca_columns) >= 2:
                     try:
                         # Prepare data
@@ -644,7 +692,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                             color_map=color_map, symbol_map=symbol_map,
                         )
                         fig.update_layout(template='plotly_white')
-                        st.session_state.pca_plot = fig
+                        record_plot(fig, "PCA plot", "pca_plot")
                     
                         st.success("✅ PCA completed!")
                     
@@ -688,6 +736,8 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             )
         
             fig.update_layout(width=800, height=400, template='plotly_white')
+            if plot_button("Save/update PCA loadings plot", "save_pca_loadings_plot"):
+                record_plot(fig, "PCA loadings heatmap", "pca_loadings_plot")
             st.plotly_chart(fig, use_container_width=True)
         
             # Show loadings table
@@ -710,7 +760,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             n_clusters = st.slider("Number of clusters", 2, 10, 3)
             standardize_cluster = st.checkbox("Standardize variables", value=True, key="cluster_std")
         
-            if st.button("Perform Clustering", type="primary"):
+            if plot_button("Perform Clustering", "create_cluster_plot"):
                 if len(cluster_columns) >= 2:
                     try:
                         # Prepare data
@@ -749,7 +799,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                             )
                         
                             fig.update_layout(template='plotly_white')
-                            st.session_state.cluster_plot = fig
+                            record_plot(fig, "Cluster plot", "cluster_plot")
                     
                         st.success("✅ Clustering completed!")
                     
@@ -800,7 +850,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             else:  # Modified Z-score
                 modified_z_threshold = st.slider("Modified Z-score threshold", 2.0, 5.0, 3.5, 0.1)
         
-            if st.button("Detect Outliers", type="primary"):
+            if plot_button("Detect Outliers", "create_outlier_plot"):
                 try:
                     data = df[outlier_column].dropna()
                 
@@ -843,7 +893,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                     )
                 
                     fig.update_layout(template='plotly_white')
-                    st.session_state.outlier_plot = fig
+                    record_plot(fig, "Outlier detection plot", "outlier_plot")
                 
                     # Store outlier information
                     st.session_state.outlier_info = {

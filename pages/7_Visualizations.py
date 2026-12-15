@@ -13,8 +13,9 @@ import json
 import re
 from utils.visualizations import GeochemicalPlotter
 from utils.pyrolite_integration import PyroliteAnalyzer
-from utils.plot_styles import add_separate_encoding_legends
+from utils.plot_styles import add_separate_encoding_legends, sanitize_plot_dataframe
 from utils.dataset_registry import ensure_dataset_registry, activate_main_dataset
+from utils.constants import CHONDRITE_VALUES, PRIMITIVE_MANTLE_VALUES
 
 
 if "main_data" not in st.session_state:
@@ -77,6 +78,9 @@ for comparison_name in st.session_state.get("comparison_dataset_names", []):
 if comparison_frames:
     df = pd.concat([df, *comparison_frames], ignore_index=True, sort=False)
     st.info(f"Including {len(comparison_frames)} comparison dataset(s). Use **Dataset_Name** as Color by or Style by to distinguish them.")
+
+# Plotly category and hover handling can attempt truth checks on pandas NA.
+df = sanitize_plot_dataframe(df)
 
 # Visualization subgroup selection is limited to fields explicitly classified
 # as metadata in each dataset's library entry.
@@ -275,6 +279,201 @@ else:
 
 render_current_data_status(df)
 
+plot_registry = st.session_state.setdefault("visual_plot_registry", {})
+for _key in list(st.session_state.keys()):
+    if _key.endswith("_plot"):
+        _figure = st.session_state.get(_key)
+        if hasattr(_figure, "to_plotly_json"):
+            _base_name = _key.removesuffix("_plot").replace("_", " ").title()
+            plot_registry.setdefault(_base_name, _figure)
+
+plot_actions = ["Create new plot"] + (["Update selected plot"] if plot_registry else [])
+if st.session_state.get("visual_plot_action") not in plot_actions:
+    st.session_state["visual_plot_action"] = plot_actions[0]
+with st.container(border=True):
+    st.markdown("**Plot output**")
+    action_col, target_col = st.columns([1, 2])
+    with action_col:
+        plot_action = st.radio("When you create a plot", plot_actions, horizontal=True, key="visual_plot_action")
+    with target_col:
+        if plot_action == "Update selected plot":
+            plot_names = list(plot_registry)
+            if st.session_state.get("visual_plot_target") not in plot_names:
+                st.session_state["visual_plot_target"] = plot_names[0]
+            st.selectbox("Selected plot to update", plot_names, key="visual_plot_target")
+        else:
+            st.text_input("New plot name (optional)", key="visual_new_plot_name", placeholder="Uses the plot type as its name")
+
+
+def _record_plot(figure, plot_type, legacy_key):
+    """Store a created figure as a new named plot or update the selected one."""
+    if st.session_state.get("visual_plot_action") == "Update selected plot" and plot_registry:
+        name = st.session_state.get("visual_plot_target", next(iter(plot_registry)))
+        plot_registry[name] = figure
+        st.success(f"Updated plot {name}.")
+    else:
+        base_name = st.session_state.get("visual_new_plot_name", "").strip() or plot_type
+        name = base_name
+        index = 2
+        while name in plot_registry:
+            name = f"{base_name} ({index})"
+            index += 1
+        plot_registry[name] = figure
+        st.session_state["visual_plot_target"] = name
+        st.success(f"Created plot {name}.")
+    st.session_state[legacy_key] = figure
+    st.session_state["current_plot"] = figure
+
+
+def _plot_action_button(label, *, key):
+    button_label = "Update selected plot" if st.session_state.get("visual_plot_action") == "Update selected plot" else label
+    return st.button(button_label, type="primary", key=key)
+
+
+with st.expander("Error bars · optional", expanded=False):
+    error_bars_enabled = st.checkbox("Add error bars where supported", key="plot_error_bars_enabled")
+    st.caption("Applies to Cartesian point plots and normalized element spider plots. Ternary diagrams, histograms, box plots, and heatmaps do not have compatible conventional x/y error bars.")
+    numeric_error_columns = df.select_dtypes(include=[np.number]).columns.tolist()
+    error_mode = st.radio(
+        "Error values", ["Use axis + suffix", "Choose columns manually"], horizontal=True,
+        key="plot_error_mode", disabled=not error_bars_enabled,
+    )
+    if error_mode == "Use axis + suffix":
+        error_suffix = st.text_input("Error-column suffix", value="_err", key="plot_error_suffix", disabled=not error_bars_enabled)
+        x_error_column = y_error_column = None
+    else:
+        error_suffix = ""
+        error_options = ["None"] + numeric_error_columns
+        error_col_a, error_col_b = st.columns(2)
+        x_selection = error_col_a.selectbox("X error column", error_options, key="plot_x_error_column", disabled=not error_bars_enabled)
+        y_selection = error_col_b.selectbox("Y error column", error_options, key="plot_y_error_column", disabled=not error_bars_enabled)
+        x_error_column = None if x_selection == "None" else x_selection
+        y_error_column = None if y_selection == "None" else y_selection
+    style_cols = st.columns(3)
+    error_color = style_cols[0].color_picker("Error bar color", "#555555", key="plot_error_color", disabled=not error_bars_enabled)
+    error_thickness = style_cols[1].slider("Line width", 1, 5, 1, key="plot_error_thickness", disabled=not error_bars_enabled)
+    error_cap = style_cols[2].slider("Cap width", 0, 10, 4, key="plot_error_cap", disabled=not error_bars_enabled)
+    error_direction = st.selectbox(
+        "Error direction", ["Both directions", "Positive only", "Negative only"],
+        key="plot_error_direction", disabled=not error_bars_enabled,
+    )
+
+
+def _apply_error_bars(figure, x_axis, y_axis, source_frame=None):
+    """Apply error bars to Cartesian point traces whose coordinates match source columns."""
+    if not error_bars_enabled or not x_axis or not y_axis:
+        return figure
+    frame = source_frame if source_frame is not None else df
+    if st.session_state.get("plot_error_mode") == "Use axis + suffix":
+        x_error = x_axis + error_suffix
+        y_error = y_axis + error_suffix
+        x_error = x_error if x_error in frame.columns else None
+        y_error = y_error if y_error in frame.columns else None
+    else:
+        x_error, y_error = x_error_column, y_error_column
+    if x_error is None and y_error is None:
+        st.info("No matching error columns were found for these axes.")
+        return figure
+
+    def coordinate_key(value):
+        if value is None or value is pd.NA:
+            return None
+        try:
+            missing = pd.isna(value)
+            if isinstance(missing, (bool, np.bool_)) and missing:
+                return None
+        except (TypeError, ValueError):
+            pass
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return str(value)
+
+    row_lookup = {}
+    if x_axis in frame.columns and y_axis in frame.columns:
+        for row_index, (x_value, y_value) in enumerate(zip(frame[x_axis], frame[y_axis])):
+            row_lookup.setdefault((coordinate_key(x_value), coordinate_key(y_value)), []).append(row_index)
+    applied = 0
+    for trace in figure.data:
+        if not isinstance(trace, go.Scatter) or trace.x is None or trace.y is None:
+            continue
+        indices = []
+        for x_value, y_value in zip(trace.x, trace.y):
+            matches = row_lookup.get((coordinate_key(x_value), coordinate_key(y_value)), [])
+            indices.append(matches.pop(0) if matches else None)
+        if not indices or all(index is None for index in indices):
+            continue
+
+        def error_spec(column):
+            if not column or column not in frame.columns:
+                return None
+            values = [
+                pd.to_numeric(pd.Series([frame.iloc[index][column]]), errors="coerce").iloc[0]
+                if index is not None else np.nan
+                for index in indices
+            ]
+            values = np.asarray(values, dtype=float)
+            values[~np.isfinite(values)] = 0
+            spec = {"type": "data", "array": values, "color": error_color, "thickness": error_thickness, "width": error_cap}
+            if error_direction == "Positive only":
+                spec.update(symmetric=False, arrayminus=np.zeros(len(values)))
+            elif error_direction == "Negative only":
+                spec.update(symmetric=False, array=np.zeros(len(values)), arrayminus=values)
+            return spec
+
+        x_spec, y_spec = error_spec(x_error), error_spec(y_error)
+        if x_spec:
+            trace.error_x = x_spec
+        if y_spec:
+            trace.error_y = y_spec
+        if x_spec or y_spec:
+            applied += 1
+    if not applied:
+        st.info("Error bars could not be matched to this plot's points and axes.")
+    return figure
+
+
+def _apply_element_error_bars(figure, source_frame, normalization_values):
+    """Apply measurement uncertainty to normalized element spider traces."""
+    if not error_bars_enabled:
+        return figure
+    applied = 0
+    for trace in figure.data:
+        if not isinstance(trace, go.Scatter) or trace.customdata is None:
+            continue
+        errors = []
+        custom = np.asarray(trace.customdata)
+        row_position = int(custom[0][0]) if custom.size else -1
+        if row_position < 0 or row_position >= len(source_frame):
+            continue
+        row = source_frame.iloc[row_position]
+        matched = False
+        for element in trace.x:
+            if st.session_state.get("plot_error_mode") == "Use axis + suffix":
+                error_column = f"{element}{error_suffix}"
+            else:
+                error_column = y_error_column
+            if error_column and error_column in source_frame.columns and element in normalization_values:
+                error_value = pd.to_numeric(pd.Series([row[error_column]]), errors="coerce").iloc[0]
+                divisor = normalization_values[element]
+                errors.append(float(error_value) / divisor if pd.notna(error_value) and divisor else 0.0)
+                if pd.notna(error_value):
+                    matched = True
+            else:
+                errors.append(0.0)
+        if not matched:
+            continue
+        spec = {"type": "data", "array": np.asarray(errors, dtype=float), "color": error_color, "thickness": error_thickness, "width": error_cap}
+        if error_direction == "Positive only":
+            spec.update(symmetric=False, arrayminus=np.zeros(len(errors)))
+        elif error_direction == "Negative only":
+            spec.update(symmetric=False, array=np.zeros(len(errors)), arrayminus=np.asarray(errors, dtype=float))
+        trace.error_y = spec
+        applied += 1
+    if not applied:
+        st.info("Error bars could not be matched to the element traces.")
+    return figure
+
 # Visualization tabs
 tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["Scatter Plots", "Geochemical Plots", "Statistical Plots", "Classification", "Pyrolite Enhanced", "Custom Plots"])
 
@@ -332,7 +531,7 @@ with tab1:
             st.info("A ternary plot needs at least three numeric columns.")
         
         # Create plot button
-        if st.button("Create Ternary Plot" if scatter_mode == "Ternary" else "Create Scatter Plot", type="primary", key="create_scatter_or_ternary"):
+        if _plot_action_button("Create Ternary Plot" if scatter_mode == "Ternary" else "Create Scatter Plot", key="create_scatter_or_ternary"):
             if scatter_mode == "XY scatter":
                 size_col = None if size_by == 'None' else size_by
                 fig = plotter.create_scatter_plot(
@@ -342,7 +541,8 @@ with tab1:
                     color_map=color_map, style_col=style_col, symbol_map=symbol_map,
                     x_label=x_label, y_label=y_label, color_sequence=palette
                 )
-                st.session_state.current_plot = fig
+                st.session_state.current_plot = _apply_error_bars(fig, x_axis, y_axis)
+                _record_plot(st.session_state.current_plot, "Scatter plot", "current_plot")
             elif len(numeric_cols) >= 3:
                 ternary_data = df[[a_variable, b_variable, c_variable]].apply(pd.to_numeric, errors="coerce")
                 valid = ternary_data.notna().all(axis=1) & ternary_data.ge(0).all(axis=1) & ternary_data.sum(axis=1).gt(0)
@@ -368,6 +568,9 @@ with tab1:
                         color_map=color_map, symbol_map=symbol_map, ternary=True,
                     )
                     st.session_state.current_plot = fig
+                    if error_bars_enabled:
+                        st.info("Error bars are not available for ternary axes.")
+                    _record_plot(fig, "Ternary plot", "current_plot")
                 else:
                     st.warning("No rows have three non-negative numeric components available for a ternary plot.")
     
@@ -393,10 +596,10 @@ with tab1:
             default=all_elements[:10] if len(all_elements) > 10 else all_elements
         )
         
-        if st.button("Create Correlation Heatmap", type="primary"):
+        if _plot_action_button("Create Correlation Heatmap", key="create_correlation_plot"):
             if len(selected_elements) >= 2:
                 fig = plotter.create_correlation_heatmap(df, selected_elements)
-                st.session_state.correlation_plot = fig
+                _record_plot(fig, "Correlation heatmap", "correlation_plot")
             else:
                 st.error("Please select at least 2 elements")
     
@@ -431,10 +634,11 @@ with tab2:
         else:
             element = st.selectbox("Element", available_trace)
         
-        if st.button("Create Harker Diagram", type="primary"):
+        if _plot_action_button("Create Harker Diagram", key="create_harker_plot"):
             if 'SiO2' in df.columns and element in df.columns:
                 fig = plotter.create_harker_diagram(df, element, color_col, style_col, color_map, symbol_map)
-                st.session_state.harker_plot = fig
+                fig = _apply_error_bars(fig, "SiO2", element)
+                _record_plot(fig, "Harker diagram", "harker_plot")
             else:
                 st.error("SiO2 or selected element not found in data")
     
@@ -455,9 +659,11 @@ with tab2:
         # Normalization
         normalize_to = st.selectbox("Normalize to", ["chondrite", "primitive_mantle"])
         
-        if st.button("Create REE Spider Plot", type="primary"):
+        if _plot_action_button("Create REE Spider Plot", key="create_ree_plot"):
             fig = plotter.create_ree_spider_plot(df, normalize_to, color_col, style_col, color_map, symbol_map)
-            st.session_state.ree_plot = fig
+            reference_values = CHONDRITE_VALUES if normalize_to == "chondrite" else PRIMITIVE_MANTLE_VALUES
+            fig = _apply_element_error_bars(fig, df, reference_values)
+            _record_plot(fig, "REE spider plot", "ree_plot")
     
     with col2:
         if 'ree_plot' in st.session_state:
@@ -483,10 +689,11 @@ with tab2:
             default=available_trace[:10] if len(available_trace) > 10 else available_trace
         )
         
-        if st.button("Create Multi-element Plot", type="primary"):
+        if _plot_action_button("Create Multi-element Plot", key="create_multi_element_plot"):
             if selected_elements:
                 fig = plotter.create_multi_element_plot(df, selected_elements, color_col, style_col, color_map, symbol_map)
-                st.session_state.multi_plot = fig
+                fig = _apply_element_error_bars(fig, df, PRIMITIVE_MANTLE_VALUES)
+                _record_plot(fig, "Multi-element plot", "multi_plot")
             else:
                 st.error("Please select at least one element")
     
@@ -510,10 +717,10 @@ with tab3:
         y_variable = st.selectbox("Y variable", numeric_cols, key="box_y")
         x_variable = st.selectbox("Group by", ['None'] + categorical_cols, index=(['None'] + categorical_cols).index(st.session_state.get("analysis_group_column")) if st.session_state.get("analysis_group_column") in categorical_cols else 0, key="box_x")
         
-        if st.button("Create Box Plot", type="primary"):
+        if _plot_action_button("Create Box Plot", key="create_box_plot"):
             x_col = None if x_variable == 'None' else x_variable
             fig = plotter.create_box_plot(df, y_variable, x_col, color_map=color_map if x_col == color_col else None)
-            st.session_state.box_plot = fig
+            _record_plot(fig, "Box plot", "box_plot")
     
     with col2:
         if 'box_plot' in st.session_state:
@@ -532,9 +739,9 @@ with tab3:
         hist_variable = st.selectbox("Variable", numeric_cols, key="hist_var")
         bins = st.slider("Number of bins", 5, 100, 30)
         
-        if st.button("Create Histogram", type="primary"):
+        if _plot_action_button("Create Histogram", key="create_histogram_plot"):
             fig = plotter.create_histogram(df, hist_variable, color_col, bins, color_map)
-            st.session_state.hist_plot = fig
+            _record_plot(fig, "Histogram", "hist_plot")
     
     with col2:
         if 'hist_plot' in st.session_state:
@@ -556,9 +763,12 @@ with tab4:
         if all(col in df.columns for col in ['SiO2', 'Na2O', 'K2O']):
             st.success("✅ Required columns available: SiO2, Na2O, K2O")
             
-            if st.button("Create TAS Diagram", type="primary"):
+            if _plot_action_button("Create TAS Diagram", key="create_tas_plot"):
                 fig = plotter.create_classification_plot(df, 'TAS', color_col, style_col, color_map, symbol_map)
-                st.session_state.tas_plot = fig
+                tas_frame = df.copy()
+                tas_frame["Total_Alkali"] = pd.to_numeric(df["Na2O"], errors="coerce") + pd.to_numeric(df["K2O"], errors="coerce")
+                fig = _apply_error_bars(fig, "SiO2", "Total_Alkali", source_frame=tas_frame)
+                _record_plot(fig, "TAS diagram", "tas_plot")
         else:
             st.error("❌ Required columns missing: SiO2, Na2O, K2O")
     
@@ -579,9 +789,17 @@ with tab4:
         if all(col in df.columns for col in ['Na2O', 'K2O', 'FeO', 'MgO']):
             st.success("✅ Required columns available: Na2O, K2O, FeO, MgO")
             
-            if st.button("Create AFM Diagram", type="primary"):
+            if _plot_action_button("Create AFM Diagram", key="create_afm_plot"):
                 fig = plotter.create_classification_plot(df, 'AFM', color_col, style_col, color_map, symbol_map)
-                st.session_state.afm_plot = fig
+                afm_frame = df.copy()
+                alkali = pd.to_numeric(df["Na2O"], errors="coerce") + pd.to_numeric(df["K2O"], errors="coerce")
+                iron = pd.to_numeric(df["FeO"], errors="coerce")
+                magnesium = pd.to_numeric(df["MgO"], errors="coerce")
+                total = alkali + iron + magnesium
+                afm_frame["Alkali_norm"] = alkali / total
+                afm_frame["FeO_norm"] = iron / total
+                fig = _apply_error_bars(fig, "FeO_norm", "Alkali_norm", source_frame=afm_frame)
+                _record_plot(fig, "AFM diagram", "afm_plot")
         else:
             st.error("❌ Required columns missing: Na2O, K2O, FeO, MgO")
     
@@ -617,13 +835,13 @@ with tab5:
         
         # Color coding
         
-        if st.button("Create Enhanced REE Plot", type="primary"):
+        if _plot_action_button("Create Enhanced REE Plot", key="create_pyro_ree_plot"):
             try:
                 fig = pyrolite_analyzer.create_ree_spider_plot(
                     df, reference, sample_col, color_col, style_col=style_col,
                     color_map=color_map, symbol_map=symbol_map,
                 )
-                st.session_state.pyro_ree_plot = fig
+                _record_plot(fig, "Pyrolite REE plot", "pyro_ree_plot")
             except Exception as e:
                 st.error(f"Error creating enhanced REE plot: {str(e)}")
     
@@ -644,13 +862,16 @@ with tab5:
         if all(col in df.columns for col in ['SiO2', 'Na2O', 'K2O']):
             st.success("✅ Required columns available: SiO2, Na2O, K2O")
             
-            if st.button("Create Enhanced TAS Diagram", type="primary"):
+            if _plot_action_button("Create Enhanced TAS Diagram", key="create_pyro_tas_plot"):
                 try:
                     fig = pyrolite_analyzer.create_tas_diagram(
                         df, color_col, style_col=style_col,
                         color_map=color_map, symbol_map=symbol_map,
                     )
-                    st.session_state.pyro_tas_plot = fig
+                    pyro_tas_frame = df.copy()
+                    pyro_tas_frame["Total_Alkalis"] = pd.to_numeric(df["Na2O"], errors="coerce") + pd.to_numeric(df["K2O"], errors="coerce")
+                    fig = _apply_error_bars(fig, "SiO2", "Total_Alkalis", source_frame=pyro_tas_frame)
+                    _record_plot(fig, "Pyrolite TAS diagram", "pyro_tas_plot")
                 except Exception as e:
                     st.error(f"Error creating enhanced TAS diagram: {str(e)}")
         else:
@@ -769,9 +990,10 @@ with tab6:
             epsilon_x = st.selectbox("X-axis epsilon", epsilon_cols, key="eps_x")
             epsilon_y = st.selectbox("Y-axis epsilon", epsilon_cols, index=1, key="eps_y")
             
-            if st.button("Create Epsilon Plot", type="primary"):
+            if _plot_action_button("Create Epsilon Plot", key="create_epsilon_plot"):
                 fig = plotter.create_epsilon_plot(df, epsilon_x, epsilon_y, color_col, style_col, color_map, symbol_map)
-                st.session_state.epsilon_plot = fig
+                fig = _apply_error_bars(fig, epsilon_x, epsilon_y)
+                _record_plot(fig, "Epsilon plot", "epsilon_plot")
         else:
             st.warning("⚠️ Epsilon values not found. Process data first to calculate epsilon values.")
     
@@ -795,7 +1017,7 @@ with tab6:
         
         y_axis_custom = st.selectbox("Y-axis", numeric_cols, key="custom_y")
         
-        if st.button("Create Custom Ratio Plot", type="primary"):
+        if _plot_action_button("Create Custom Ratio Plot", key="create_custom_ratio_plot"):
             if numerator != denominator:
                 # Calculate ratio
                 df_custom = df.copy()
@@ -807,7 +1029,8 @@ with tab6:
                     color_map=color_map, style_col=style_col, symbol_map=symbol_map,
                     color_sequence=palette,
                 )
-                st.session_state.custom_plot = fig
+                fig = _apply_error_bars(fig, ratio_name, y_axis_custom, source_frame=df_custom)
+                _record_plot(fig, "Custom ratio plot", "custom_plot")
             else:
                 st.error("Numerator and denominator must be different")
     
@@ -846,21 +1069,11 @@ with col3:
 
 # Plot gallery
 st.header("🖼️ Plot Gallery")
-
-plot_names = []
-plots = []
-
-for key in st.session_state.keys():
-    if key.endswith('_plot'):
-        plot_names.append(key.replace('_plot', '').title())
-        plots.append(st.session_state[key])
-
-if plots:
-    selected_plot = st.selectbox("Select plot to view", plot_names)
-    
-    if selected_plot:
-        plot_key = selected_plot.lower().replace(' ', '_') + '_plot'
-        if plot_key in st.session_state:
-            st.plotly_chart(st.session_state[plot_key], use_container_width=True)
+if plot_registry:
+    plot_names = list(plot_registry)
+    if st.session_state.get("visual_plot_gallery_selection") not in plot_names:
+        st.session_state["visual_plot_gallery_selection"] = plot_names[0]
+    selected_plot = st.selectbox("Select plot to view", plot_names, key="visual_plot_gallery_selection")
+    st.plotly_chart(plot_registry[selected_plot], use_container_width=True)
 else:
     st.info("No plots created yet. Create some plots using the tabs above!")

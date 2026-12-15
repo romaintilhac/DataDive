@@ -1,6 +1,7 @@
 """Shared helpers for categorical plot encodings and legends."""
 
 import plotly.graph_objects as go
+import pandas as pd
 
 
 def add_separate_encoding_legends(
@@ -64,3 +65,18 @@ def add_separate_encoding_legends(
         margin={"r": 180},
     )
     return figure
+
+
+def sanitize_plot_dataframe(frame):
+    """Replace nullable pandas sentinels with Plotly-safe missing values."""
+    result = frame.copy()
+    for column in result.columns:
+        series = result[column]
+        if pd.api.types.is_extension_array_dtype(series.dtype):
+            if pd.api.types.is_numeric_dtype(series.dtype):
+                result[column] = pd.to_numeric(series, errors="coerce").astype(float)
+            else:
+                result[column] = series.astype(object).where(series.notna(), None)
+        elif series.dtype == object:
+            result[column] = series.map(lambda value: None if value is pd.NA else value)
+    return result
