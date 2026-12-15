@@ -94,7 +94,7 @@ data_processor = st.session_state.setdefault("data_processor", DataProcessor())
 pyrolite_analyzer = st.session_state.setdefault("pyrolite_analyzer", PyroliteAnalyzer())
 
 st.header("Clean working result")
-st.caption("Cleaning affects the current working result. Save it as a new library dataset or replace the source below when ready.")
+st.markdown("Cleaning affects the current working result. Save it as a new library dataset or replace the source below when ready.")
 with st.container(border=True):
     clean_col, fill_col = st.columns(2)
     with clean_col:
