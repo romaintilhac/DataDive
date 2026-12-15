@@ -13,7 +13,12 @@ import json
 import re
 from utils.visualizations import GeochemicalPlotter
 from utils.pyrolite_integration import PyroliteAnalyzer
-from utils.plot_styles import add_separate_encoding_legends, sanitize_plot_dataframe
+from utils.plot_styles import (
+    add_separate_encoding_legends,
+    apply_plot_style,
+    render_plot_style_controls,
+    sanitize_plot_dataframe,
+)
 from utils.dataset_registry import ensure_dataset_registry, activate_main_dataset
 from utils.constants import CHONDRITE_VALUES, PRIMITIVE_MANTLE_VALUES
 
@@ -287,32 +292,15 @@ for _key in list(st.session_state.keys()):
             _base_name = _key.removesuffix("_plot").replace("_", " ").title()
             plot_registry.setdefault(_base_name, _figure)
 
-plot_actions = ["Create new plot"] + (["Update selected plot"] if plot_registry else [])
-if st.session_state.get("visual_plot_action") not in plot_actions:
-    st.session_state["visual_plot_action"] = plot_actions[0]
-with st.container(border=True):
-    st.markdown("**Plot output**")
-    action_col, target_col = st.columns([1, 2])
-    with action_col:
-        plot_action = st.radio("When you create a plot", plot_actions, horizontal=True, key="visual_plot_action")
-    with target_col:
-        if plot_action == "Update selected plot":
-            plot_names = list(plot_registry)
-            if st.session_state.get("visual_plot_target") not in plot_names:
-                st.session_state["visual_plot_target"] = plot_names[0]
-            st.selectbox("Selected plot to update", plot_names, key="visual_plot_target")
-        else:
-            st.text_input("New plot name (optional)", key="visual_new_plot_name", placeholder="Uses the plot type as its name")
-
-
 def _record_plot(figure, plot_type, legacy_key):
     """Store a created figure as a new named plot or update the selected one."""
-    if st.session_state.get("visual_plot_action") == "Update selected plot" and plot_registry:
+    figure = apply_plot_style(figure, plot_style)
+    if st.session_state.get("_pending_plot_action") == "update" and plot_registry:
         name = st.session_state.get("visual_plot_target", next(iter(plot_registry)))
         plot_registry[name] = figure
         st.success(f"Updated plot {name}.")
     else:
-        base_name = st.session_state.get("visual_new_plot_name", "").strip() or plot_type
+        base_name = plot_type
         name = base_name
         index = 2
         while name in plot_registry:
@@ -326,37 +314,33 @@ def _record_plot(figure, plot_type, legacy_key):
 
 
 def _plot_action_button(label, *, key):
-    button_label = "Update selected plot" if st.session_state.get("visual_plot_action") == "Update selected plot" else label
-    return st.button(button_label, type="primary", key=key)
+    action_cols = st.columns([1, 1, 2])
+    with action_cols[0]:
+        create_clicked = st.button("Create new plot", key=f"{key}_create", use_container_width=True)
+    target = None
+    with action_cols[1]:
+        if plot_registry:
+            plot_names = list(plot_registry)
+            if st.session_state.get("visual_plot_target") not in plot_names:
+                st.session_state["visual_plot_target"] = plot_names[0]
+            target = st.selectbox("Selected plot", plot_names, key=f"{key}_target", label_visibility="collapsed")
+        update_clicked = st.button(
+            "Update selected plot", key=f"{key}_update", use_container_width=True,
+            disabled=not plot_registry,
+        )
+    with action_cols[2]:
+        st.caption(f"{label} · creates a new plot or replaces the selected plot.")
+    if create_clicked:
+        st.session_state["_pending_plot_action"] = "create"
+        return True
+    if update_clicked and target:
+        st.session_state["visual_plot_target"] = target
+        st.session_state["_pending_plot_action"] = "update"
+        return True
+    return False
 
 
-with st.expander("Error bars · optional", expanded=False):
-    error_bars_enabled = st.checkbox("Add error bars where supported", key="plot_error_bars_enabled")
-    st.caption("Applies to Cartesian point plots and normalized element spider plots. Ternary diagrams, histograms, box plots, and heatmaps do not have compatible conventional x/y error bars.")
-    numeric_error_columns = df.select_dtypes(include=[np.number]).columns.tolist()
-    error_mode = st.radio(
-        "Error values", ["Use axis + suffix", "Choose columns manually"], horizontal=True,
-        key="plot_error_mode", disabled=not error_bars_enabled,
-    )
-    if error_mode == "Use axis + suffix":
-        error_suffix = st.text_input("Error-column suffix", value="_err", key="plot_error_suffix", disabled=not error_bars_enabled)
-        x_error_column = y_error_column = None
-    else:
-        error_suffix = ""
-        error_options = ["None"] + numeric_error_columns
-        error_col_a, error_col_b = st.columns(2)
-        x_selection = error_col_a.selectbox("X error column", error_options, key="plot_x_error_column", disabled=not error_bars_enabled)
-        y_selection = error_col_b.selectbox("Y error column", error_options, key="plot_y_error_column", disabled=not error_bars_enabled)
-        x_error_column = None if x_selection == "None" else x_selection
-        y_error_column = None if y_selection == "None" else y_selection
-    style_cols = st.columns(3)
-    error_color = style_cols[0].color_picker("Error bar color", "#555555", key="plot_error_color", disabled=not error_bars_enabled)
-    error_thickness = style_cols[1].slider("Line width", 1, 5, 1, key="plot_error_thickness", disabled=not error_bars_enabled)
-    error_cap = style_cols[2].slider("Cap width", 0, 10, 4, key="plot_error_cap", disabled=not error_bars_enabled)
-    error_direction = st.selectbox(
-        "Error direction", ["Both directions", "Positive only", "Negative only"],
-        key="plot_error_direction", disabled=not error_bars_enabled,
-    )
+plot_style = render_plot_style_controls()
 
 
 def _apply_error_bars(figure, x_axis, y_axis, source_frame=None):
@@ -364,7 +348,7 @@ def _apply_error_bars(figure, x_axis, y_axis, source_frame=None):
     if not error_bars_enabled or not x_axis or not y_axis:
         return figure
     frame = source_frame if source_frame is not None else df
-    if st.session_state.get("plot_error_mode") == "Use axis + suffix":
+    if error_mode == "Use axis + suffix":
         x_error = x_axis + error_suffix
         y_error = y_axis + error_suffix
         x_error = x_error if x_error in frame.columns else None
@@ -414,10 +398,10 @@ def _apply_error_bars(figure, x_axis, y_axis, source_frame=None):
             ]
             values = np.asarray(values, dtype=float)
             values[~np.isfinite(values)] = 0
-            spec = {"type": "data", "array": values, "color": error_color, "thickness": error_thickness, "width": error_cap}
-            if error_direction == "Positive only":
+            spec = {"type": "data", "array": values, "color": plot_style["error_color"], "thickness": plot_style["error_thickness"], "width": plot_style["error_cap"]}
+            if plot_style["error_direction"] == "Positive only":
                 spec.update(symmetric=False, arrayminus=np.zeros(len(values)))
-            elif error_direction == "Negative only":
+            elif plot_style["error_direction"] == "Negative only":
                 spec.update(symmetric=False, array=np.zeros(len(values)), arrayminus=values)
             return spec
 
@@ -449,7 +433,7 @@ def _apply_element_error_bars(figure, source_frame, normalization_values):
         row = source_frame.iloc[row_position]
         matched = False
         for element in trace.x:
-            if st.session_state.get("plot_error_mode") == "Use axis + suffix":
+            if error_mode == "Use axis + suffix":
                 error_column = f"{element}{error_suffix}"
             else:
                 error_column = y_error_column
@@ -463,10 +447,10 @@ def _apply_element_error_bars(figure, source_frame, normalization_values):
                 errors.append(0.0)
         if not matched:
             continue
-        spec = {"type": "data", "array": np.asarray(errors, dtype=float), "color": error_color, "thickness": error_thickness, "width": error_cap}
-        if error_direction == "Positive only":
+        spec = {"type": "data", "array": np.asarray(errors, dtype=float), "color": plot_style["error_color"], "thickness": plot_style["error_thickness"], "width": plot_style["error_cap"]}
+        if plot_style["error_direction"] == "Positive only":
             spec.update(symmetric=False, arrayminus=np.zeros(len(errors)))
-        elif error_direction == "Negative only":
+        elif plot_style["error_direction"] == "Negative only":
             spec.update(symmetric=False, array=np.zeros(len(errors)), arrayminus=np.asarray(errors, dtype=float))
         trace.error_y = spec
         applied += 1
@@ -475,7 +459,7 @@ def _apply_element_error_bars(figure, source_frame, normalization_values):
     return figure
 
 # Visualization tabs
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["Scatter Plots", "Geochemical Plots", "Statistical Plots", "Classification", "Pyrolite Enhanced", "Custom Plots"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["Scatter Plots", "Geochemical Plots", "Classification", "Pyrolite Enhanced", "Custom Plots"])
 
 with tab1:
     st.subheader("🔍 Scatter Plots and Correlations")
@@ -494,18 +478,55 @@ with tab1:
         categorical_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
 
         if scatter_mode == "XY scatter":
-            # Keep each axis label beside its corresponding axis selector.
-            x_axis_col, x_label_col = st.columns([1.2, 1])
-            x_axis = x_axis_col.selectbox("X-axis", numeric_cols, index=0 if numeric_cols else 0)
-            x_label = x_label_col.text_input("X-axis label", value=x_axis, key="scatter_x_label")
-            y_axis_col, y_label_col = st.columns([1.2, 1])
-            y_axis = y_axis_col.selectbox("Y-axis", numeric_cols, index=1 if len(numeric_cols) > 1 else 0)
-            y_label = y_label_col.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
+            scatter_presets = ["General X–Y"] + (["Harker (Y vs SiO₂)"] if "SiO2" in numeric_cols else [])
+            scatter_preset = st.selectbox(
+                "Scatter preset", scatter_presets,
+                key="scatter_plot_preset",
+            )
+            x_options = ["SiO2"] if scatter_preset.startswith("Harker") and "SiO2" in numeric_cols else numeric_cols
+            default_x_index = x_options.index("SiO2") if "SiO2" in x_options else 0
+            x_row = st.columns([1.1, 0.9, 0.8])
+            x_axis = x_row[0].selectbox("X-axis", x_options, index=default_x_index, key="scatter_x_axis")
+            x_default_unit = "wt%" if x_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
+            x_unit = x_row[1].text_input("X-axis unit", value=x_default_unit, key="scatter_x_unit")
+            log_x = x_row[2].checkbox("Log X-axis", key="scatter_log_x")
+            x_label = st.text_input("X-axis label", value=x_axis, key="scatter_x_label")
 
+            y_row = st.columns([1.1, 0.9, 0.8])
+            y_axis = y_row[0].selectbox(
+                "Y-axis", numeric_cols,
+                index=1 if len(numeric_cols) > 1 else 0,
+                key="scatter_y_axis",
+            )
+            y_default_unit = "wt%" if y_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
+            y_unit = y_row[1].text_input("Y-axis unit", value=y_default_unit, key="scatter_y_unit")
+            log_y = y_row[2].checkbox("Log Y-axis", key="scatter_log_y")
+            y_label = st.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
             size_by = st.selectbox("Size by", ['None'] + numeric_cols, key="scatter_size_by")
-            log_x = st.checkbox("Log X-axis", key="scatter_log_x")
-            log_y = st.checkbox("Log Y-axis", key="scatter_log_y")
+            with st.expander("Error bars · optional", expanded=False):
+                error_bars_enabled = st.checkbox("Add error bars to this plot", key="plot_error_bars_enabled")
+                error_mode = st.radio(
+                    "Error values", ["Use axis + suffix", "Choose columns manually"], horizontal=True,
+                    key="plot_error_mode", disabled=not error_bars_enabled,
+                )
+                if error_mode == "Use axis + suffix":
+                    error_suffix = st.text_input("Error-column suffix", value="_err", key="plot_error_suffix", disabled=not error_bars_enabled)
+                    x_error_column = y_error_column = None
+                else:
+                    error_suffix = ""
+                    error_options = ["None"] + numeric_cols
+                    error_cols = st.columns(2)
+                    x_choice = error_cols[0].selectbox("X error column", error_options, key="plot_x_error_column", disabled=not error_bars_enabled)
+                    y_choice = error_cols[1].selectbox("Y error column", error_options, key="plot_y_error_column", disabled=not error_bars_enabled)
+                    x_error_column = None if x_choice == "None" else x_choice
+                    y_error_column = None if y_choice == "None" else y_choice
+                if error_mode == "Use axis + suffix":
+                    x_error_column = y_error_column = None
         elif len(numeric_cols) >= 3:
+            error_bars_enabled = False
+            error_mode = "Use axis + suffix"
+            error_suffix = "_err"
+            x_error_column = y_error_column = None
             preferred = [column for column in ["Na2O", "K2O", "CaO"] if column in numeric_cols]
             preferred.extend(column for column in numeric_cols if column not in preferred)
             component_cols = st.columns(3)
@@ -528,6 +549,10 @@ with tab1:
             c_label = ternary_label_cols[2].text_input("C-axis label", value=c_variable, key="scatter_ternary_c_label")
             st.caption("Rows are normalized to 100%; negative or incomplete compositions are omitted.")
         else:
+            error_bars_enabled = False
+            error_mode = "Use axis + suffix"
+            error_suffix = "_err"
+            x_error_column = y_error_column = None
             st.info("A ternary plot needs at least three numeric columns.")
         
         # Create plot button
@@ -539,7 +564,9 @@ with tab1:
                     color_col=color_col, size_col=size_col,
                     log_x=log_x, log_y=log_y,
                     color_map=color_map, style_col=style_col, symbol_map=symbol_map,
-                    x_label=x_label, y_label=y_label, color_sequence=palette
+                    x_label=f"{x_label} ({x_unit})" if x_unit.strip() else x_label,
+                    y_label=f"{y_label} ({y_unit})" if y_unit.strip() else y_label,
+                    color_sequence=palette
                 )
                 st.session_state.current_plot = _apply_error_bars(fig, x_axis, y_axis)
                 _record_plot(st.session_state.current_plot, "Scatter plot", "current_plot")
@@ -580,74 +607,8 @@ with tab1:
         else:
             st.info("Configure plot settings and click 'Create Scatter Plot'")
     
-    # Correlation heatmap
-    st.subheader("🔥 Correlation Heatmap")
-    
-    col1, col2 = st.columns([1, 2])
-    
-    with col1:
-        st.write("**Correlation Settings:**")
-        
-        # Select elements for correlation
-        all_elements = numeric_cols
-        selected_elements = st.multiselect(
-            "Select elements for correlation",
-            all_elements,
-            default=all_elements[:10] if len(all_elements) > 10 else all_elements
-        )
-        
-        if _plot_action_button("Create Correlation Heatmap", key="create_correlation_plot"):
-            if len(selected_elements) >= 2:
-                fig = plotter.create_correlation_heatmap(df, selected_elements)
-                _record_plot(fig, "Correlation heatmap", "correlation_plot")
-            else:
-                st.error("Please select at least 2 elements")
-    
-    with col2:
-        if 'correlation_plot' in st.session_state:
-            st.plotly_chart(st.session_state.correlation_plot, use_container_width=True)
-        else:
-            st.info("Configure correlation settings and click 'Create Correlation Heatmap'")
-
 with tab2:
     st.subheader("🧪 Geochemical Plots")
-    
-    # Harker diagrams
-    st.subheader("📈 Harker Diagrams")
-    
-    col1, col2 = st.columns([1, 2])
-    
-    with col1:
-        st.write("**Harker Diagram Settings:**")
-        
-        # Element selection
-        major_elements = ['TiO2', 'Al2O3', 'FeO', 'MnO', 'MgO', 'CaO', 'Na2O', 'K2O', 'P2O5']
-        trace_elements = ['La', 'Ce', 'Nd', 'Sm', 'Eu', 'Yb', 'Lu', 'Ba', 'Sr', 'Zr', 'Hf', 'Nb', 'Ta', 'Th', 'U']
-        
-        available_major = [elem for elem in major_elements if elem in df.columns]
-        available_trace = [elem for elem in trace_elements if elem in df.columns]
-        
-        element_type = st.selectbox("Element Type", ["Major Elements", "Trace Elements"])
-        
-        if element_type == "Major Elements":
-            element = st.selectbox("Element", available_major)
-        else:
-            element = st.selectbox("Element", available_trace)
-        
-        if _plot_action_button("Create Harker Diagram", key="create_harker_plot"):
-            if 'SiO2' in df.columns and element in df.columns:
-                fig = plotter.create_harker_diagram(df, element, color_col, style_col, color_map, symbol_map)
-                fig = _apply_error_bars(fig, "SiO2", element)
-                _record_plot(fig, "Harker diagram", "harker_plot")
-            else:
-                st.error("SiO2 or selected element not found in data")
-    
-    with col2:
-        if 'harker_plot' in st.session_state:
-            st.plotly_chart(st.session_state.harker_plot, use_container_width=True)
-        else:
-            st.info("Configure Harker diagram settings and click 'Create Harker Diagram'")
-    
     # REE Spider Plot
     st.subheader("🕷️ REE Spider Diagram")
     
@@ -704,52 +665,6 @@ with tab2:
             st.info("Configure multi-element settings and click 'Create Multi-element Plot'")
 
 with tab3:
-    st.subheader("📊 Statistical Plots")
-    
-    # Box plots
-    st.subheader("📦 Box Plots")
-    
-    col1, col2 = st.columns([1, 2])
-    
-    with col1:
-        st.write("**Box Plot Settings:**")
-        
-        y_variable = st.selectbox("Y variable", numeric_cols, key="box_y")
-        x_variable = st.selectbox("Group by", ['None'] + categorical_cols, index=(['None'] + categorical_cols).index(st.session_state.get("analysis_group_column")) if st.session_state.get("analysis_group_column") in categorical_cols else 0, key="box_x")
-        
-        if _plot_action_button("Create Box Plot", key="create_box_plot"):
-            x_col = None if x_variable == 'None' else x_variable
-            fig = plotter.create_box_plot(df, y_variable, x_col, color_map=color_map if x_col == color_col else None)
-            _record_plot(fig, "Box plot", "box_plot")
-    
-    with col2:
-        if 'box_plot' in st.session_state:
-            st.plotly_chart(st.session_state.box_plot, use_container_width=True)
-        else:
-            st.info("Configure box plot settings and click 'Create Box Plot'")
-    
-    # Histograms
-    st.subheader("📊 Histograms")
-    
-    col1, col2 = st.columns([1, 2])
-    
-    with col1:
-        st.write("**Histogram Settings:**")
-        
-        hist_variable = st.selectbox("Variable", numeric_cols, key="hist_var")
-        bins = st.slider("Number of bins", 5, 100, 30)
-        
-        if _plot_action_button("Create Histogram", key="create_histogram_plot"):
-            fig = plotter.create_histogram(df, hist_variable, color_col, bins, color_map)
-            _record_plot(fig, "Histogram", "hist_plot")
-    
-    with col2:
-        if 'hist_plot' in st.session_state:
-            st.plotly_chart(st.session_state.hist_plot, use_container_width=True)
-        else:
-            st.info("Configure histogram settings and click 'Create Histogram'")
-
-with tab4:
     st.subheader("🎯 Classification Diagrams")
     
     # TAS diagram
@@ -809,7 +724,7 @@ with tab4:
         else:
             st.info("Configure AFM diagram settings and click 'Create AFM Diagram'")
 
-with tab5:
+with tab4:
     st.subheader("🔬 Pyrolite Enhanced Analysis")
     
     if not pyrolite_available:
@@ -972,7 +887,7 @@ with tab5:
         else:
             st.info("Apply advanced normalization to see results")
 
-with tab6:
+with tab5:
     st.subheader("🎨 Custom Plots")
     
     # Epsilon plots

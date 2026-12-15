@@ -2,6 +2,7 @@
 
 import plotly.graph_objects as go
 import pandas as pd
+import streamlit as st
 
 
 def add_separate_encoding_legends(
@@ -80,3 +81,74 @@ def sanitize_plot_dataframe(frame):
         elif series.dtype == object:
             result[column] = series.map(lambda value: None if value is pd.NA else value)
     return result
+
+
+def render_plot_style_controls(key_prefix="plot_style"):
+    """Render shared styling controls for Plotly outputs."""
+    with st.container(border=True):
+        st.subheader("Plot styling")
+        font_col, size_col, title_size_col = st.columns(3)
+        font = font_col.selectbox(
+            "Font", ["Arial", "Helvetica", "Georgia", "Times New Roman", "Courier New", "Verdana"],
+            key=f"{key_prefix}_font",
+        )
+        font_size = size_col.slider("Font size", 8, 24, 13, key=f"{key_prefix}_font_size")
+        title_size = title_size_col.slider("Title size", 10, 32, 18, key=f"{key_prefix}_title_size")
+        frame_col, major_col, minor_col = st.columns(3)
+        show_frame = frame_col.checkbox("Show plot box", value=True, key=f"{key_prefix}_frame")
+        show_major_grid = major_col.checkbox("Major gridlines", value=True, key=f"{key_prefix}_major_grid")
+        show_minor_grid = minor_col.checkbox("Minor gridlines", value=False, key=f"{key_prefix}_minor_grid")
+        edge_col, edge_width_col, marker_size_col, line_width_col = st.columns(4)
+        marker_edge = edge_col.color_picker("Marker edge color", "#333333", key=f"{key_prefix}_marker_edge")
+        marker_edge_width = edge_width_col.slider("Marker edge width", 0, 4, 1, key=f"{key_prefix}_marker_edge_width")
+        marker_size = marker_size_col.slider("Marker size", 3, 18, 8, key=f"{key_prefix}_marker_size")
+        line_width = line_width_col.slider("Line width", 1, 5, 2, key=f"{key_prefix}_line_width")
+        st.markdown("**Error bar styling**")
+        error_cols = st.columns(3)
+        error_color = error_cols[0].color_picker("Error bar color", "#555555", key=f"{key_prefix}_error_color")
+        error_thickness = error_cols[1].slider("Error bar line width", 1, 5, 1, key=f"{key_prefix}_error_width")
+        error_cap = error_cols[2].slider("Error bar cap width", 0, 10, 4, key=f"{key_prefix}_error_cap")
+        error_direction = st.selectbox(
+            "Error bar direction", ["Both directions", "Positive only", "Negative only"],
+            key=f"{key_prefix}_error_direction",
+        )
+    return {
+        "font": font, "font_size": font_size, "title_size": title_size,
+        "show_frame": show_frame, "show_major_grid": show_major_grid,
+        "show_minor_grid": show_minor_grid, "marker_edge": marker_edge,
+        "marker_edge_width": marker_edge_width, "marker_size": marker_size,
+        "line_width": line_width, "error_color": error_color,
+        "error_thickness": error_thickness, "error_cap": error_cap,
+        "error_direction": error_direction,
+    }
+
+
+def apply_plot_style(figure, style):
+    """Apply the shared typography, axes, grid, and marker style."""
+    if not style or not hasattr(figure, "update_layout"):
+        return figure
+    axis_style = {
+        "showline": style["show_frame"],
+        "mirror": style["show_frame"],
+        "linecolor": "#444444",
+        "linewidth": 1,
+        "showgrid": style["show_major_grid"],
+        "gridcolor": "#D8DDE3",
+        "minor": {"showgrid": style["show_minor_grid"], "gridcolor": "#ECEFF2", "griddash": "dot"},
+        "ticks": "outside",
+    }
+    figure.update_layout(
+        font={"family": style["font"], "size": style["font_size"]},
+        title={"font": {"size": style["title_size"]}},
+        xaxis=axis_style,
+        yaxis=axis_style,
+    )
+    for trace in figure.data:
+        if getattr(trace, "type", None) in {"scatter", "scatterternary"} and getattr(trace, "marker", None) is not None:
+            trace.marker.update(
+                size=style["marker_size"],
+                line={"color": style["marker_edge"], "width": style["marker_edge_width"]},
+            )
+        if getattr(trace, "type", None) == "scatter":
+            trace.line.width = style["line_width"]
+    return figure

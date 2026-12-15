@@ -16,7 +16,12 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
-from utils.plot_styles import add_separate_encoding_legends, sanitize_plot_dataframe
+from utils.plot_styles import (
+    add_separate_encoding_legends,
+    apply_plot_style,
+    render_plot_style_controls,
+    sanitize_plot_dataframe,
+)
 
 
 if "main_data" not in st.session_state:
@@ -57,35 +62,37 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             figure = st.session_state.get(key)
             if hasattr(figure, "to_plotly_json"):
                 plot_registry.setdefault(key.removesuffix("_plot").replace("_", " ").title(), figure)
-    plot_actions = ["Create new plot"] + (["Update selected plot"] if plot_registry else [])
-    if st.session_state.get("visual_plot_action") not in plot_actions:
-        st.session_state["visual_plot_action"] = plot_actions[0]
-    with st.container(border=True):
-        st.markdown("**Plot output**")
-        action_col, target_col = st.columns([1, 2])
-        with action_col:
-            plot_action = st.radio("When you create a plot", plot_actions, horizontal=True, key="visual_plot_action")
-        with target_col:
-            if plot_action == "Update selected plot":
+    def plot_button(label, key):
+        action_cols = st.columns([1, 1, 2])
+        with action_cols[0]:
+            create_clicked = st.button("Create new plot", key=f"{key}_create", use_container_width=True)
+        target = None
+        with action_cols[1]:
+            if plot_registry:
                 plot_names = list(plot_registry)
                 if st.session_state.get("visual_plot_target") not in plot_names:
                     st.session_state["visual_plot_target"] = plot_names[0]
-                st.selectbox("Selected plot to update", plot_names, key="visual_plot_target")
-            else:
-                st.text_input("New plot name (optional)", key="visual_new_plot_name", placeholder="Uses the plot type as its name")
-
-    def plot_button(label, key):
-        if st.session_state.get("visual_plot_action") == "Update selected plot":
-            label = "Update selected plot"
-        return st.button(label, type="primary", key=key)
+                target = st.selectbox("Selected plot", plot_names, key=f"{key}_target", label_visibility="collapsed")
+            update_clicked = st.button("Update selected plot", key=f"{key}_update", use_container_width=True, disabled=not plot_registry)
+        with action_cols[2]:
+            st.caption(f"{label} · creates a new plot or replaces the selected plot.")
+        if create_clicked:
+            st.session_state["_pending_plot_action"] = "create"
+            return True
+        if update_clicked and target:
+            st.session_state["visual_plot_target"] = target
+            st.session_state["_pending_plot_action"] = "update"
+            return True
+        return False
 
     def record_plot(figure, plot_type, legacy_key):
-        if st.session_state.get("visual_plot_action") == "Update selected plot" and plot_registry:
+        figure = apply_plot_style(figure, plot_style)
+        if st.session_state.get("_pending_plot_action") == "update" and plot_registry:
             name = st.session_state.get("visual_plot_target", next(iter(plot_registry)))
             plot_registry[name] = figure
             st.success(f"Updated plot {name}.")
         else:
-            base = st.session_state.get("visual_new_plot_name", "").strip() or plot_type
+            base = plot_type
             name = base
             index = 2
             while name in plot_registry:
@@ -96,6 +103,8 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             st.success(f"Created plot {name}.")
         st.session_state[legacy_key] = figure
         st.session_state["current_plot"] = figure
+
+    plot_style = render_plot_style_controls()
 
     # Get numeric and categorical columns
     numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
@@ -187,34 +196,41 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             st.write("**Distribution Settings:**")
         
             dist_column = st.selectbox("Select column", numeric_cols, key="dist_col")
+            distribution_plot_type = st.selectbox(
+                "Plot type", ["Histogram", "Box plot"], key="distribution_plot_type",
+            )
             group_options = ['None'] + categorical_cols
             selected_group = st.session_state.get('analysis_group_column')
             group_by_dist = st.selectbox("Group by", group_options, index=group_options.index(selected_group) if selected_group in group_options else 0, key="dist_group")
+            histogram_bins = st.slider("Histogram bins", 5, 100, 30, key="distribution_histogram_bins", disabled=distribution_plot_type != "Histogram")
         
             # Normality tests
             test_normality = st.checkbox("Test for normality", value=True)
         
             if plot_button("Analyze Distribution", "create_distribution_plot"):
                 if dist_column in df.columns:
-                    # Create distribution plot
-                    if group_by_dist != 'None':
-                        fig = px.histogram(
-                            df, 
-                            x=dist_column, 
-                            color=group_by_dist,
-                            marginal="box",
-                            title=f"Distribution of {dist_column} by {group_by_dist}"
-                        )
+                    if distribution_plot_type == "Box plot":
+                        if group_by_dist != "None":
+                            fig = px.box(
+                                df, x=group_by_dist, y=dist_column, color=group_by_dist,
+                                title=f"{dist_column} by {group_by_dist}",
+                            )
+                        else:
+                            fig = px.box(df, y=dist_column, title=f"Distribution of {dist_column}")
+                        plot_name = f"Box plot · {dist_column}"
                     else:
                         fig = px.histogram(
-                            df, 
-                            x=dist_column, 
+                            df,
+                            x=dist_column,
+                            color=None if group_by_dist == "None" else group_by_dist,
+                            nbins=histogram_bins,
                             marginal="box",
-                            title=f"Distribution of {dist_column}"
+                            title=f"Distribution of {dist_column}" + (f" by {group_by_dist}" if group_by_dist != "None" else ""),
                         )
+                        plot_name = f"Histogram · {dist_column}"
                 
                     fig.update_layout(template='plotly_white')
-                    record_plot(fig, f"Distribution of {dist_column}", "dist_plot")
+                    record_plot(fig, plot_name, "dist_plot")
                 
                     # Normality tests
                     if test_normality:
