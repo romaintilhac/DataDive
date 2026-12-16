@@ -10,7 +10,7 @@ from streamlit.components.v1 import declare_component
 
 from m3g import CompositionDatabase
 from utils.data_status_ui import render_current_data_status
-from utils.dataset_registry import ensure_dataset_registry, register_dataset, replace_dataset
+from utils.dataset_registry import dataset_display_name, ensure_dataset_registry, is_default_dataset, register_dataset, replace_dataset
 from utils.navigation import mark_workflow_step_complete, render_section_description
 
 _mapping_table = declare_component(
@@ -23,8 +23,29 @@ _role_chips = declare_component(
 )
 
 
+def make_unique_column_names(df):
+    """Disambiguate repeated headers while keeping their original text readable."""
+    used = set()
+    occurrences = {}
+    unique_names = []
+    for column in df.columns:
+        base = str(column)
+        count = occurrences.get(base, 0) + 1
+        candidate = base if count == 1 else f"{base}.{count}"
+        while candidate in used:
+            count += 1
+            candidate = f"{base}.{count}"
+        occurrences[base] = count
+        used.add(candidate)
+        unique_names.append(candidate)
+    result = df.copy()
+    result.columns = unique_names
+    return result
+
+
 def prepare_imported_dataframe(df):
     """Pivot common long sample/variable/value exports for mapping and analysis."""
+    df = make_unique_column_names(df)
     lower_to_original = {str(column).strip().lower(): column for column in df.columns}
     sample_col = next((lower_to_original[key] for key in ("samplename", "sample_name", "sample", "sampleid", "sample_id") if key in lower_to_original), None)
     variable_col = next((lower_to_original[key] for key in ("itemname", "variable", "analyte", "parameter", "element") if key in lower_to_original), None)
@@ -38,7 +59,7 @@ def prepare_imported_dataframe(df):
         df = prepared
     if sample_col and sample_col in df.columns and sample_col != "Sample":
         df = df.rename(columns={sample_col: "Sample"})
-    return df
+    return make_unique_column_names(df)
 
 
 def _bundled_variables():
@@ -86,33 +107,59 @@ def render_raw_dataset_save(*, source_label=None, excluded_source=None):
         use_container_width=True,
     ):
         actual_name = register_dataset(pending["raw_data"], raw_name, source)
+        st.session_state.edit_workspace_dataset = actual_name
+        st.session_state.main_dataset_selector = actual_name
         pending["raw_dataset_saved_name"] = actual_name
         st.session_state.pending_dataset_import = pending
         if source != "GEOROC 2.0 API":
             mark_workflow_step_complete(1)
-        st.success(f"Saved raw dataset **{actual_name}**. Continue to Data mapping to create a mapped copy.")
+        saved_frame = ensure_dataset_registry()[actual_name]["data"]
+        if not saved_frame.equals(pending["raw_data"]):
+            st.error(f"The saved copy of **{actual_name}** does not match the uploaded data.")
+        else:
+            st.success(f"Saved raw dataset **{actual_name}** · {len(saved_frame):,} rows × {len(saved_frame.columns):,} columns.")
+            st.dataframe(saved_frame.head(20), use_container_width=True, hide_index=True)
 
 
-def render_dataset_import_mapping():
+def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_save=False):
     """Map any library dataset's columns and save a separately named mapped copy."""
     success_message = st.session_state.pop("dataset_import_success_message", None)
     if success_message:
         st.success(success_message)
-    st.header("Map dataset columns")
+    if show_title:
+        st.header("Map dataset columns")
     library = ensure_dataset_registry()
-    names = list(library)
+    pending_upload = st.session_state.get("pending_dataset_import")
+    has_pending_upload = isinstance(pending_upload, dict) and pending_upload.get("library_source_name") is None
+    names = (["Current upload"] if has_pending_upload else []) + list(library)
     if not names:
         st.info("No datasets are available to map yet. Import a file or save online search results first.")
         return
-    current_source = st.session_state.get("mapping_source_dataset")
-    if current_source not in names:
-        current_source = names[0]
-        st.session_state["mapping_source_dataset"] = current_source
-    source_name = st.selectbox("Dataset to map", names, index=names.index(current_source), key="mapping_source_dataset")
-    source_frame = library[source_name]["data"].copy()
-    source_metadata_columns = set(library[source_name].get("metadata_columns", []))
+    if source_name is None:
+        current_source = st.session_state.get("mapping_source_dataset")
+        if current_source not in names:
+            current_source = names[0]
+            st.session_state["mapping_source_dataset"] = current_source
+        source_name = st.selectbox(
+            "Dataset to map", names, index=names.index(current_source), key="mapping_source_dataset",
+            format_func=lambda name: dataset_display_name(name, library) if name in library else name,
+        )
+    elif source_name not in names:
+        st.info("Select an available dataset to map.")
+        return
+    if source_name != "Current upload" and is_default_dataset(library.get(source_name)):
+        st.info("Bundled default datasets are read-only. Duplicate this dataset in the library to map an editable copy.")
+        return
     pending = st.session_state.get("pending_dataset_import")
-    if not isinstance(pending, dict) or pending.get("library_source_name") != source_name:
+    if source_name == "Current upload":
+        source_frame = pending["raw_data"].copy()
+        source_metadata_columns = set()
+    else:
+        source_frame = library[source_name]["data"].copy()
+        source_metadata_columns = set(library[source_name].get("metadata_columns", []))
+    if source_name == "Current upload":
+        pass
+    elif not isinstance(pending, dict) or pending.get("library_source_name") != source_name:
         pending = {
             "data": prepare_imported_dataframe(source_frame), "raw_data": source_frame.copy(),
             "name": source_name, "raw_name": source_name,
@@ -285,24 +332,6 @@ def render_dataset_import_mapping():
         column: mapped_name(column) for column in variable_columns
     }
 
-    editable_columns = list(dict.fromkeys(
-        ([sample_column] if sample_column != "None" else [])
-        + metadata_columns
-        + variable_columns
-    ))
-    if editable_columns:
-        with st.expander("Edit dataset", expanded=False):
-            render_section_description("Edit the mapped sample identifier, metadata, and data columns before importing.")
-            edited = st.data_editor(
-                frame[editable_columns],
-                use_container_width=True,
-                hide_index=True,
-                num_rows="fixed",
-                key=f"dataset_values_{token}_{hashlib.sha1(repr(editable_columns).encode()).hexdigest()[:8]}",
-            )
-            for column in editable_columns:
-                frame[column] = edited[column]
-
     all_targets = list(variable_renames.values()) + list(metadata_renames.values())
     if sample_column != "None":
         all_targets.append("Sample")
@@ -333,9 +362,26 @@ def render_dataset_import_mapping():
                 numeric_valid = False
                 st.error(f"Measurement column {column!r} contains non-numeric values. Edit those values or classify the column as metadata.")
 
+    mapped_metadata = [metadata_renames[column] for column in metadata_columns]
+    if sample_column != "None":
+        mapped_metadata.append("Sample")
+    if defer_save:
+        return {
+            "data": output,
+            "metadata_columns": mapped_metadata,
+            "source_name": source_name,
+            "source": pending.get("source", ""),
+            "valid": not duplicate_targets and not blank_targets and numeric_valid and bool(retained_sources),
+            "errors": duplicate_targets + blank_targets,
+            "operation": "mapped",
+        }
+
     render_current_data_status(output)
     with st.expander("Preview mapped dataset", expanded=True):
-        st.dataframe(output.head(30), use_container_width=True, hide_index=True)
+        preview_output = make_unique_column_names(output)
+        if duplicate_targets:
+            st.caption("Preview headers have temporary suffixes because multiple source columns currently map to the same output name. Resolve the mapping warnings above before saving.")
+        st.dataframe(preview_output.head(30), use_container_width=True, hide_index=True)
 
     st.markdown("**Save mapping result**")
     save_mode = st.radio(
@@ -393,6 +439,8 @@ def render_dataset_import_mapping():
                 pending.get("source", ""),
                 metadata_columns=mapped_metadata,
             )
+            st.session_state.edit_workspace_dataset = actual_name
+            st.session_state.main_dataset_selector = actual_name
             action = "Added"
         else:
             actual_name = replace_dataset(

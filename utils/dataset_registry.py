@@ -179,7 +179,6 @@ def reset_dataset_library_locally() -> None:
     st.session_state["_pending_dataset_library_name"] = "My DataDive library"
     st.session_state["removed_default_datasets"] = []
     st.session_state["_dataset_library_autoload_attempted"] = True
-    st.session_state["_shipped_m3g_seed_attempted"] = False
     st.session_state["_pyrolite_reference_seed_attempted"] = False
 
 
@@ -194,6 +193,30 @@ def _infer_metadata_columns(data: pd.DataFrame) -> list[str]:
         if not pd.api.types.is_numeric_dtype(data[column])
         or "".join(character for character in str(column).casefold() if character.isalnum()) in sample_identifiers
     ]
+
+
+def ensure_unique_column_names(data: pd.DataFrame) -> pd.DataFrame:
+    """Return a dataframe whose column labels are unique after string conversion."""
+    used = set()
+    occurrences = {}
+    names = []
+    changed = False
+    for column in data.columns:
+        base = str(column)
+        count = occurrences.get(base, 0) + 1
+        candidate = base if count == 1 else f"{base}.{count}"
+        while candidate in used:
+            count += 1
+            candidate = f"{base}.{count}"
+        occurrences[base] = count
+        used.add(candidate)
+        names.append(candidate)
+        changed = changed or candidate != column
+    if not changed:
+        return data
+    result = data.copy()
+    result.columns = names
+    return result
 
 
 def ensure_dataset_registry() -> dict:
@@ -212,10 +235,6 @@ def ensure_dataset_registry() -> dict:
             except Exception as exc:
                 st.session_state["dataset_library_load_error"] = str(exc)
     st.session_state.setdefault("dataset_library_name", "My DataDive library")
-    if library and not st.session_state.get("main_dataset_name"):
-        first_name = next(iter(library))
-        st.session_state["main_dataset_name"] = first_name
-        st.session_state["main_data"] = library[first_name]["data"].copy()
     if not library and isinstance(st.session_state.get("main_data"), pd.DataFrame):
         legacy = st.session_state.main_data
         library["Imported dataset"] = {
@@ -226,26 +245,19 @@ def ensure_dataset_registry() -> dict:
     for item in library.values():
         data = item.get("data") if isinstance(item, dict) else None
         if isinstance(data, pd.DataFrame):
+            data = ensure_unique_column_names(data)
+            item["data"] = data
             metadata = item.get("metadata_columns")
             if not isinstance(metadata, list):
                 item["metadata_columns"] = _infer_metadata_columns(data)
             else:
                 item["metadata_columns"] = [column for column in metadata if column in data.columns]
 
-    if not st.session_state.get("_shipped_m3g_seed_attempted"):
-        st.session_state["_shipped_m3g_seed_attempted"] = True
-        removed_defaults = st.session_state.get("removed_default_datasets", [])
-        if SHIPPED_M3G_DATASET_NAME not in library and SHIPPED_M3G_DATASET_NAME not in removed_defaults:
-            try:
-                data, metadata = _shipped_m3g_dataset()
-                library[SHIPPED_M3G_DATASET_NAME] = {
-                    "data": data,
-                    "source": SHIPPED_M3G_DATASET_SOURCE,
-                    "filename": "",
-                    "metadata_columns": metadata,
-                }
-            except Exception as exc:
-                st.session_state["shipped_m3g_load_error"] = str(exc)
+    # Remove the old bundled M3G library entry from current sessions and saved
+    # libraries. The M3G backend remains available for M3G-specific workflows.
+    old_m3g_default = library.get(SHIPPED_M3G_DATASET_NAME)
+    if is_default_dataset(old_m3g_default) and old_m3g_default.get("source") == SHIPPED_M3G_DATASET_SOURCE:
+        library.pop(SHIPPED_M3G_DATASET_NAME, None)
 
     if not st.session_state.get("_pyrolite_reference_seed_attempted"):
         st.session_state["_pyrolite_reference_seed_attempted"] = True
@@ -264,15 +276,54 @@ def ensure_dataset_registry() -> dict:
                 }
             except Exception as exc:
                 st.session_state["pyrolite_reference_load_error"] = str(exc)
+    main_name = st.session_state.get("main_dataset_name")
+    preferred_default = (
+        PYROLITE_REFERENCE_DATASET_NAME
+        if PYROLITE_REFERENCE_DATASET_NAME in library
+        else next(iter(library), None)
+    )
+    if main_name not in library and preferred_default is not None:
+        main_name = preferred_default
+        st.session_state["main_dataset_name"] = main_name
+        st.session_state["main_data"] = library[main_name]["data"].copy()
+        st.session_state["main_dataset_selector"] = main_name
+        if st.session_state.get("dataset_query_scope") not in library:
+            st.session_state["dataset_query_scope"] = main_name
+        if st.session_state.get("edit_workspace_dataset") == SHIPPED_M3G_DATASET_NAME:
+            st.session_state["edit_workspace_dataset"] = main_name
+        st.session_state.pop("processed_data", None)
+        st.session_state.pop("analysis_data", None)
+        st.session_state.pop("_query_result_cache", None)
+        st.session_state.pop("_query_scope_cache", None)
     active_name = st.session_state.get("main_dataset_name")
     active_data = st.session_state.get("main_data")
-    if active_name in library and isinstance(active_data, pd.DataFrame):
+    if active_name in library and isinstance(active_data, pd.DataFrame) and not is_default_dataset(library[active_name]):
         # Processing can update the active frame; keep its catalog entry in sync
         # when the user returns to the upload/database workspace.
+        active_data = ensure_unique_column_names(active_data)
+        st.session_state.main_data = active_data
         library[active_name]["data"] = active_data.copy()
     if "comparison_dataset_names" not in st.session_state:
         st.session_state.comparison_dataset_names = []
+    else:
+        st.session_state.comparison_dataset_names = [
+            name for name in st.session_state.comparison_dataset_names if name in library
+        ]
     return library
+
+
+def is_default_dataset(item: dict | None) -> bool:
+    """Whether an entry is a bundled reference dataset that must stay read-only."""
+    return isinstance(item, dict) and item.get("source") in {
+        SHIPPED_M3G_DATASET_SOURCE,
+        PYROLITE_REFERENCE_DATASET_SOURCE,
+    }
+
+
+def dataset_display_name(name: str, library: dict | None = None) -> str:
+    """Return a user-facing dataset label, marking bundled defaults as read-only."""
+    library = ensure_dataset_registry() if library is None else library
+    return f"{name} (read only)" if is_default_dataset(library.get(name)) else name
 
 
 def register_dataset(
@@ -300,7 +351,9 @@ def register_dataset(
         not st.session_state.get("main_dataset_name")
         or active_entry.get("source") == SHIPPED_M3G_DATASET_SOURCE
     ):
-        st.session_state.main_dataset_name = actual
+        # Activate before changing main_dataset_name. activate_main_dataset calls
+        # ensure_dataset_registry(), which first syncs the *previous* active frame.
+        # Setting the name first would make that sync overwrite this new entry.
         activate_main_dataset(actual)
     return actual
 
@@ -315,6 +368,8 @@ def replace_dataset(
     if name not in library:
         raise KeyError(f"Dataset {name!r} is no longer in the library.")
     previous = library[name]
+    if is_default_dataset(previous):
+        raise ValueError("Bundled default datasets are read-only. Duplicate the dataset before replacing it.")
     metadata = previous.get("metadata_columns", []) if metadata_columns is None else metadata_columns
     library[name] = {
         **previous,
@@ -328,6 +383,60 @@ def replace_dataset(
         st.session_state.main_data = data.copy()
         st.session_state.processed_data = None
     return name
+
+
+def rename_dataset(name: str, new_name: str) -> str:
+    """Rename one library entry and update session references to it."""
+    library = ensure_dataset_registry()
+    if name not in library:
+        raise KeyError(f"Dataset {name!r} is no longer in the library.")
+    clean_name = re.sub(r"\s+", " ", (new_name or "").strip())
+    if not clean_name:
+        raise ValueError("Enter a name for the dataset.")
+    if clean_name != name and clean_name in library:
+        raise ValueError(f"A dataset named {clean_name!r} already exists.")
+    if is_default_dataset(library[name]):
+        raise ValueError("Bundled default datasets are read-only. Duplicate the dataset before renaming it.")
+    if clean_name == name:
+        return name
+
+    renamed_library = {}
+    for existing_name, item in library.items():
+        renamed_library[clean_name if existing_name == name else existing_name] = item
+    library.clear()
+    library.update(renamed_library)
+
+    for key in ("main_dataset_name", "main_dataset_selector", "edit_workspace_dataset", "dataset_query_scope"):
+        if st.session_state.get(key) == name:
+            st.session_state[key] = clean_name
+    for key in ("comparison_dataset_names", "query_dataset_names", "library_combine_sources"):
+        if key in st.session_state:
+            st.session_state[key] = [clean_name if value == name else value for value in st.session_state[key]]
+    if isinstance(st.session_state.get("library_pending_delete"), list):
+        st.session_state.library_pending_delete = [
+            clean_name if value == name else value for value in st.session_state.library_pending_delete
+        ]
+    if st.session_state.get("main_dataset_name") == clean_name:
+        st.session_state.main_data = library[clean_name]["data"].copy()
+        st.session_state.processed_data = None
+        st.session_state.analysis_data = None
+    st.session_state.pop("_query_result_cache", None)
+    st.session_state.pop("_query_scope_cache", None)
+    return clean_name
+
+
+def duplicate_dataset(name: str) -> str:
+    """Create a uniquely named copy of one dataset in the current library."""
+    library = ensure_dataset_registry()
+    if name not in library:
+        raise KeyError(f"Dataset {name!r} is no longer in the library.")
+    item = library[name]
+    duplicate_name = register_dataset(
+        item["data"], f"{name} (copy)", item.get("filename", ""),
+        metadata_columns=item.get("metadata_columns", []),
+    )
+    library[duplicate_name]["source"] = f"Duplicated from {name}"
+    return duplicate_name
 
 
 def activate_main_dataset(name: str) -> None:
@@ -347,6 +456,8 @@ def activate_main_dataset(name: str) -> None:
 def remove_dataset(name: str) -> None:
     library = ensure_dataset_registry()
     item = library.get(name, {})
+    if is_default_dataset(item):
+        raise ValueError("Bundled default datasets are read-only and cannot be deleted. Duplicate one to create a removable copy.")
     if item.get("source") in {SHIPPED_M3G_DATASET_SOURCE, PYROLITE_REFERENCE_DATASET_SOURCE}:
         removed_defaults = st.session_state.setdefault("removed_default_datasets", [])
         if name not in removed_defaults:

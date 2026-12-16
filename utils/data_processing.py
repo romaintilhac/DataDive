@@ -160,9 +160,9 @@ class DataProcessor:
     
     def reorder_columns(self, df: pd.DataFrame) -> pd.DataFrame:
         """Reorder columns for better presentation with improved logic"""
-        from utils.constants import META_ORDER, ME_ORDER, ME_RATIO_ORDER, TE_ORDER, ISO_ORDER
+        from utils.constants import META_ORDER, ME_ORDER, ME_RATIO_ORDER, TE_ORDER, TE_RATIO_ORDER, ISO_ORDER
         
-        base_order = META_ORDER + ME_ORDER + ME_RATIO_ORDER + TE_ORDER + ISO_ORDER
+        base_order = META_ORDER + ME_ORDER + ME_RATIO_ORDER + TE_ORDER + TE_RATIO_ORDER + ISO_ORDER
         suffixes = ['_err', '_meta', '_conflict', '_calc', '_N', '_PM']
         
         df_cols_set = set(df.columns)

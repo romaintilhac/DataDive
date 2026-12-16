@@ -2,9 +2,11 @@
 
 from base64 import b64encode
 from html import escape
+import inspect
 from pathlib import Path
 
 import streamlit as st
+from streamlit.components.v1 import html as components_html
 from utils.dataset_registry import save_dataset_library_locally
 from utils.workspace import (
     load_local_workspace_gallery,
@@ -84,6 +86,8 @@ def render_section_description(text: str):
 
 
 def render_sidebar_navigation():
+    caller_file = inspect.currentframe().f_back.f_globals.get("__file__", "")
+    current_page = Path(caller_file).stem
     st.markdown(
         """
         <style>
@@ -95,6 +99,91 @@ def render_sidebar_navigation():
         [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"] p {
             font-size: 1.14rem !important;
             line-height: 1.4 !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary {
+            background:#123B63 !important;
+            color:#fff !important;
+            border-radius:4px;
+            padding:8px 10px;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary:hover {
+            background:#0D2F50 !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary p,
+        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary span,
+        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary svg {
+            color:#fff !important;
+            fill:#fff !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] details > summary {
+            background:#078579 !important;
+            color:#fff !important;
+            border-radius:4px;
+            padding:8px 10px;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] details > summary:hover {
+            background:#06675F !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] details > summary p,
+        [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] details > summary span,
+        [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] details > summary svg {
+            color:#fff !important;
+            fill:#fff !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_edit_actions button {
+            display:flex !important;
+            justify-content:flex-start !important;
+            text-align:left !important;
+            width:100%;
+            background:transparent !important;
+            border:0 !important;
+            color:#31333F !important;
+            font-size:.96rem !important;
+            font-weight:400 !important;
+            padding:.08rem .4rem !important;
+            min-height:1.8rem;
+            line-height:1.2 !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_edit_actions button p {
+            font-size:.96rem !important;
+            line-height:1.2 !important;
+            margin:0 !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_edit_actions button:hover {
+            background:#e8f4f2 !important;
+            color:#06675F !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_dataset_library button,
+        [data-testid="stSidebar"] .st-key-sidebar_library_save button,
+        [data-testid="stSidebar"] .st-key-sidebar_library_load button,
+        [data-testid="stSidebar"] .st-key-sidebar_library_reset button {
+            display:flex !important;
+            justify-content:flex-start !important;
+            text-align:left !important;
+            width:100%;
+            background:transparent !important;
+            border:0 !important;
+            color:#31333F !important;
+            font-size:.96rem !important;
+            font-weight:400 !important;
+            padding:.08rem .4rem !important;
+            min-height:1.8rem;
+            line-height:1.2 !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_dataset_library button p,
+        [data-testid="stSidebar"] .st-key-sidebar_library_save button p,
+        [data-testid="stSidebar"] .st-key-sidebar_library_load button p,
+        [data-testid="stSidebar"] .st-key-sidebar_library_reset button p {
+            font-size:.96rem !important;
+            line-height:1.2 !important;
+            margin:0 !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_dataset_library button:hover,
+        [data-testid="stSidebar"] .st-key-sidebar_library_save button:hover,
+        [data-testid="stSidebar"] .st-key-sidebar_library_load button:hover,
+        [data-testid="stSidebar"] .st-key-sidebar_library_reset button:hover {
+            background:#f0f2f6 !important;
+            color:#31333F !important;
         }
         @media (min-width: 1400px) {
             [data-testid="stMainBlockContainer"],
@@ -120,15 +209,32 @@ def render_sidebar_navigation():
             unsafe_allow_html=True,
         )
 
-        st.markdown(f'<div style="display:block;width:100%;box-sizing:border-box;background:{IMPORT_COLOR};color:#fff;padding:8px 10px;margin:18px 0 8px;border-radius:4px;font-weight:700;">Import</div>', unsafe_allow_html=True)
-        st.page_link("pages/1_Data_Import.py", label="File upload", icon="📁")
-        st.page_link("pages/2_Online_Search.py", label="Online search", icon="🌐")
-        st.page_link("pages/3_Database_Handling.py", label="Manage library", icon="🧪")
+        with st.container(key="sidebar_manage_library"):
+            with st.expander("Manage library", expanded=True):
+                if st.button("📚 Dataset library", key="sidebar_dataset_library", use_container_width=True):
+                    st.session_state.manage_open_section = None
+                    st.session_state.library_persistence_mode = None
+                    st.switch_page("pages/3_Database_Handling.py")
+                for label, mode in (("💾 Save library", "save"), ("📥 Load library", "load"), ("↻ Reset library", "reset")):
+                    if st.button(label, key=f"sidebar_library_{mode}", use_container_width=True):
+                        st.session_state.manage_open_section = None
+                        st.session_state.library_persistence_mode = mode
+                        st.switch_page("pages/3_Database_Handling.py")
 
-        st.markdown(f'<div style="display:block;width:100%;box-sizing:border-box;background:{PROCESS_COLOR};color:#fff;padding:8px 10px;margin:22px 0 8px;border-radius:4px;font-weight:700;">Process</div>', unsafe_allow_html=True)
-        st.page_link("pages/4_Data_Mapping.py", label="Data mapping", icon="🧭")
-        st.page_link("pages/5_Data_Processing_and_Validation.py", label="Data processing", icon="⚙️")
-        st.page_link("pages/6_Data_Query.py", label="Data query", icon="🔎")
+        with st.container(key="sidebar_edit_actions"):
+            with st.expander("Edit datasets", expanded=True):
+                edit_actions = (
+                    ("🧭 Map columns", "Map"),
+                    ("✏️ Edit values", "Edit"),
+                    ("🧹 Clean data", "Clean"),
+                    ("📊 Calculate", "Calculate"),
+                    ("🔎 Query rows", "Query"),
+                )
+                for label, mode in edit_actions:
+                    if st.button(label, key=f"sidebar_edit_action_{mode.lower()}", use_container_width=True):
+                        st.session_state.manage_edit_mode = mode
+                        st.session_state.library_persistence_mode = None
+                        st.switch_page("pages/4_Edit_Datasets.py")
 
         st.markdown(f'<div style="display:block;width:100%;box-sizing:border-box;background:{VISUALIZE_COLOR};color:#fff;padding:8px 10px;margin:22px 0 8px;border-radius:4px;font-weight:700;">Visualize</div>', unsafe_allow_html=True)
         st.page_link("pages/7_Visualizations.py", label="Plots & diagrams", icon="📊")
@@ -195,3 +301,45 @@ def render_sidebar_navigation():
                     st.rerun()
                 except Exception as exc:
                     st.error(f"Could not restore workspace: {exc}")
+
+    sidebar_script = """<script>
+        const parentWindow = window.parent;
+        const doc = parentWindow.document;
+        const currentPage = "%CURRENT_PAGE%";
+        const collapseSidebar = () => {
+          const currentSidebar = doc.querySelector('[data-testid="stSidebar"]');
+          const close = doc.querySelector('[data-testid="stSidebar"] button[aria-label="Collapse sidebar"]');
+          if (close && currentSidebar && currentSidebar.getBoundingClientRect().width > 100) close.click();
+        };
+        if (doc.body && !doc.body.dataset.datadiveSidebarLoadHandled) {
+          doc.body.dataset.datadiveSidebarLoadHandled = "true";
+          parentWindow.setTimeout(collapseSidebar, 0);
+        }
+        const sidebar = doc.querySelector('[data-testid="stSidebar"]');
+        if (sidebar) sidebar.dataset.datadiveCurrentPage = currentPage;
+        if (sidebar && !sidebar.dataset.autoHideOnAction) {
+          sidebar.dataset.autoHideOnAction = "true";
+          sidebar.addEventListener("click", (event) => {
+            const action = event.target.closest("a, button");
+            if (!action || action.getAttribute("aria-expanded") !== null) return;
+            if (action.matches('[aria-label="Collapse sidebar"], [aria-label="Expand sidebar"]')) return;
+            const page = sidebar.dataset.datadiveCurrentPage;
+            const samePageButton = (
+              (page === "3_Database_Handling" && action.closest(".st-key-sidebar_dataset_library")) ||
+              (page === "4_Edit_Datasets" && action.closest(".st-key-sidebar_edit_datasets"))
+            );
+            if (samePageButton || action.matches('a[aria-current="page"]')) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              collapseSidebar();
+              return;
+            }
+            parentWindow.setTimeout(collapseSidebar, 0);
+          }, true);
+        }
+        </script>""".replace("%CURRENT_PAGE%", current_page)
+    components_html(
+        sidebar_script,
+        height=0,
+        scrolling=False,
+    )

@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 import re
 import hashlib
+from io import BytesIO
 
 from .navigation import render_page_intro, render_section_description
 from .deployment import is_ephemeral_hosted_mode
@@ -18,232 +19,265 @@ from .dataset_registry import (
     serialize_dataset_library,
     register_dataset,
     replace_dataset,
+    rename_dataset,
+    duplicate_dataset,
+    is_default_dataset,
+    dataset_display_name,
 )
 
 
 def _activate_selected_main_dataset():
-    activate_main_dataset(st.session_state.get("main_dataset_selector", ""))
+    selected = st.session_state.get("main_dataset_selector", "")
+    activate_main_dataset(selected)
+    if selected in ensure_dataset_registry():
+        st.session_state.edit_workspace_dataset = selected
 
 
-def render_library_persistence_controls():
-    """Save locally, or offer portable backups in hosted ephemeral sessions."""
+def _note_library_download(filename, library_name, dataset_count):
+    st.session_state["library_download_notice"] = (
+        f"Saved **{library_name}** with {dataset_count} datasets as `{filename}`."
+    )
+
+
+def export_dataset_bytes(frame, export_format):
+    if str(export_format).startswith("Excel"):
+        output = BytesIO()
+        frame.to_excel(output, index=False)
+        return output.getvalue(), "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return frame.to_csv(index=False).encode("utf-8"), "csv", "text/csv"
+
+
+def render_library_persistence_controls(mode):
+    """Render either the library save controls or the library load controls."""
     pending_name = st.session_state.pop("_pending_dataset_library_name", None)
     if pending_name is not None:
         st.session_state["dataset_library_name"] = pending_name
-    load_notice = st.session_state.pop("_dataset_library_load_notice", None)
+    load_notice = st.session_state.pop("_dataset_library_load_notice", None) if mode == "load" else None
     library = ensure_dataset_registry()
     path = local_dataset_library_path()
-    st.subheader("Save/load library")
     hosted = is_ephemeral_hosted_mode()
-    render_page_intro(
-        "This hosted session is isolated. Library data stay in this session; download a backup to keep them."
-        if hosted else
-        "Save this dataset library for future sessions, restore a downloaded DataDive library backup, "
-        "or merge its datasets into the current session."
-    )
-    library_name = st.text_input("Library name", key="dataset_library_name")
-    if load_notice:
-        st.success(load_notice)
-    if hosted:
-        st.caption("Hosted sessions do not read or write shared server library files.")
-    elif path.is_file():
-        saved_time = pd.Timestamp(path.stat().st_mtime, unit="s").strftime("%Y-%m-%d %H:%M")
-        st.caption(f"Saved library: **{library_name}** · {path} · last saved {saved_time}")
-    else:
-        st.caption(f"Local save location: {path}")
-
-    if hosted:
-        st.download_button(
-            "Download library backup",
-            data=serialize_dataset_library(library),
-            file_name=f"{re.sub(r'[^A-Za-z0-9._-]+', '_', library_name.strip()).strip('_') or 'datadive_library'}.zip",
-            mime="application/zip", key="download_dataset_library_backup",
-            use_container_width=True, disabled=not library,
+    library_name = st.session_state.get("dataset_library_name", "DataDive library")
+    if mode == "save":
+        render_page_intro(
+            "This hosted session is isolated. Download a backup to keep this library."
+            if hosted else "Save this library for future sessions or download a portable backup."
         )
-    else:
-        save_col, download_col = st.columns(2)
-        with save_col:
+        library_name = st.session_state.get("dataset_library_name", library_name)
+    if load_notice and mode == "load":
+        st.success(load_notice)
+    if mode == "save":
+        if hosted:
+            st.caption("Hosted sessions do not read or write shared server library files.")
+        download_filename = f"{re.sub(r'[^A-Za-z0-9._-]+', '_', library_name.strip()).strip('_') or 'datadive_library'}.zip"
+        if hosted:
+            st.download_button(
+                "💾 Save library", data=serialize_dataset_library(library),
+                file_name=download_filename, mime="application/zip",
+                key="download_dataset_library_backup", type="primary",
+                use_container_width=True, disabled=not library or not library_name.strip(),
+                on_click=_note_library_download,
+                args=(download_filename, library_name.strip(), len(library)),
+            )
+            download_notice = st.session_state.pop("library_download_notice", None)
+            if download_notice:
+                st.success(download_notice)
+        else:
             if st.button(
-            "Save library on this computer",
-            type="primary",
-            key="save_dataset_library_locally",
-            use_container_width=True,
-            disabled=not library or not library_name.strip(),
+                "💾 Save library", key="save_dataset_library_locally", type="primary",
+                use_container_width=True, disabled=not library or not library_name.strip(),
             ):
                 try:
                     saved_path = save_dataset_library_locally()
-                    st.success(f"Saved **{library_name.strip()}** with {len(library)} datasets to {saved_path}.")
+                    st.success(f"Saved **{library_name.strip()}** with {len(library)} datasets to `{saved_path}`.")
                 except Exception as exc:
                     st.error(f"Could not save the dataset library: {exc}")
-        with download_col:
             st.download_button(
-            "Download library backup",
-            data=serialize_dataset_library(library),
-            file_name=f"{re.sub(r'[^A-Za-z0-9._-]+', '_', library_name.strip()).strip('_') or 'datadive_library'}.zip",
-            mime="application/zip",
-            key="download_dataset_library_backup",
-            use_container_width=True,
-            disabled=not library,
+                "📤 Download a copy", data=serialize_dataset_library(library),
+                file_name=download_filename, mime="application/zip",
+                key="download_dataset_library_backup", type="secondary",
+                disabled=not library or not library_name.strip(),
             )
 
-    st.markdown("**Load library**")
-    uploaded_library = st.file_uploader(
-        "Choose a DataDive library backup (.zip)",
-        type=["zip"],
-        key="load_dataset_library_file",
-    )
-    if st.button(
-        "Load library…",
-        key="stage_dataset_library_archive",
-        use_container_width=True,
-        disabled=uploaded_library is None,
-    ):
-        st.session_state["_pending_dataset_library_archive"] = uploaded_library.getvalue()
-        st.session_state["_pending_dataset_library_filename"] = uploaded_library.name
-        st.rerun()
-
-    pending_archive = st.session_state.get("_pending_dataset_library_archive")
-    if pending_archive:
-        st.info(f"Ready to load **{st.session_state.get('_pending_dataset_library_filename', 'library backup')}**. Choose what to do with the current library.")
-        load_mode = st.radio(
-            "Load into the current session",
-            ["Replace current library", "Add to current library"],
-            key="load_dataset_library_mode",
-            help="Adding keeps existing datasets and renames imported datasets when names conflict.",
-            horizontal=True,
+    if mode == "load":
+        render_page_intro("Load a library by replacing the current library or combining it with the current library.")
+        st.markdown("**📥 Choose a library to load**")
+        uploaded_library = st.file_uploader(
+            "Choose a DataDive library file (.zip)", type=["zip"], key="load_dataset_library_file",
         )
-        confirmed_replace = True
-        if load_mode == "Replace current library":
-            confirmed_replace = st.checkbox(
-                "I understand this replaces the current session library",
-                key="confirm_load_dataset_library_replace",
+        pending_archive = uploaded_library.getvalue() if uploaded_library is not None else None
+        if pending_archive:
+            st.info(f"Ready to load **{uploaded_library.name}**. Choose what to do with the current library.")
+            load_mode = st.radio(
+                "Choose how to load it", ["Replace current library", "Combine with current library"],
+                key="load_dataset_library_mode",
+                help="Combining keeps existing datasets and renames loaded datasets when names conflict.",
+                horizontal=True,
             )
-        action_col, cancel_col = st.columns([2, 1])
-        with action_col:
-            if st.button(
-                "Confirm and load library",
-                type="primary",
-                key="confirm_load_dataset_library_archive",
-                use_container_width=True,
-                disabled=not confirmed_replace,
-            ):
-                try:
-                    count, loaded_name = load_dataset_library_archive(
-                        pending_archive,
-                        merge=load_mode == "Add to current library",
-                    )
-                    st.session_state.pop("_pending_dataset_library_archive", None)
-                    st.session_state.pop("_pending_dataset_library_filename", None)
-                    st.session_state["_dataset_library_load_notice"] = (
-                        f"Loaded {count} datasets from **{loaded_name}** into this session. "
-                        + ("Download a backup to keep a copy." if hosted else "Save the library above to keep it across future sessions.")
-                    )
-                    st.rerun()
-                except Exception as exc:
-                    st.error(f"Could not load the library backup: {exc}")
-        with cancel_col:
-            if st.button("Cancel", key="cancel_load_dataset_library_archive", use_container_width=True):
-                st.session_state.pop("_pending_dataset_library_archive", None)
-                st.session_state.pop("_pending_dataset_library_filename", None)
-                st.rerun()
+            confirmed_replace = True
+            if load_mode == "Replace current library":
+                confirmed_replace = st.checkbox(
+                    "I understand this replaces the current session library",
+                    key="confirm_load_dataset_library_replace",
+                )
+            action_col, cancel_col = st.columns([2, 1])
+            with action_col:
+                if st.button(
+                    "📥 Confirm and load library", type="primary",
+                    key="confirm_load_dataset_library_archive", use_container_width=True,
+                    disabled=not confirmed_replace,
+                ):
+                    try:
+                        count, loaded_name = load_dataset_library_archive(
+                            pending_archive, merge=load_mode == "Combine with current library",
+                        )
+                        st.session_state["_dataset_library_load_notice"] = (
+                            f"Loaded {count} datasets from **{loaded_name}** into this session. "
+                            + ("Download a library copy to keep it." if hosted else "Save the library to keep it across future sessions.")
+                        )
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Could not load the library: {exc}")
+            with cancel_col:
+                st.caption("Choose another file above to change the selection.")
 
-    with st.expander("Reset the DataDive dataset library", expanded=False):
+    if mode == "reset":
+        render_page_intro("Reset the current DataDive library.")
         st.warning(
             "This clears the current session library. M3G reference libraries are not affected."
             if hosted else
             "This clears all datasets from the current session and deletes the saved local library file. M3G reference libraries are not affected."
         )
-        confirmation = st.text_input(
-            "Type RESET LIBRARY to confirm",
+        confirmed_reset = st.checkbox(
+            "I understand this will clear the current DataDive library",
             key="confirm_reset_dataset_library",
         )
-        if st.button(
-            "Reset dataset library",
-            key="reset_dataset_library",
-            disabled=confirmation != "RESET LIBRARY",
-        ):
+        if st.button("↻ Confirm reset library", key="reset_dataset_library", type="primary", disabled=not confirmed_reset):
             try:
                 reset_dataset_library_locally()
+                st.session_state.library_persistence_mode = None
                 st.success("The current DataDive dataset library has been reset.")
                 st.rerun()
             except Exception as exc:
                 st.error(f"Could not reset the dataset library: {exc}")
 
     load_error = st.session_state.get("dataset_library_load_error")
-    if load_error:
+    if mode == "load" and load_error:
         st.error(f"The saved dataset library could not be loaded: {load_error}")
 
 
-def render_dataset_editor_and_combiner():
-    """Edit one library dataset or append several datasets into a named result."""
-    library = ensure_dataset_registry()
-    names = list(library)
-    st.subheader("Edit dataset")
-    if not names:
-        st.info("Import a dataset first to edit or combine it.")
-        return
+def _render_library_persistence_entry():
+    """Render the active save or load workspace inline."""
+    active_mode = st.session_state.get("library_persistence_mode")
+    if active_mode:
+        heading_col, close_col = st.columns([5, 2])
+        with heading_col:
+            st.subheader({"save": "💾 Save library", "load": "📥 Load library", "reset": "↻ Reset library"}[active_mode])
+        with close_col:
+            if st.button("← Back to library", key="close_library_persistence", type="tertiary"):
+                st.session_state.library_persistence_mode = None
+                st.rerun()
+        render_library_persistence_controls(active_mode)
 
-    selected = st.selectbox("Dataset to edit", names, key="library_edit_dataset")
-    item = library[selected]
+
+def render_dataset_editor(selected=None, *, defer_save=False):
+    """Edit rows in one library dataset and optionally return the working result."""
+    library = ensure_dataset_registry()
+    pending = st.session_state.get("pending_dataset_import")
+    has_pending = isinstance(pending, dict) and isinstance(pending.get("data"), pd.DataFrame) and pending.get("library_source_name") is None
+    names = (["Current upload"] if has_pending else []) + list(library)
+    if not names:
+        st.info("Import a dataset first to edit it.")
+        return
+    if selected not in names:
+        selected = names[0]
+    if selected == "Current upload":
+        item = {"data": pending["data"], "metadata_columns": []}
+    else:
+        item = library[selected]
+        if is_default_dataset(item):
+            st.info("Bundled default datasets are read-only. Duplicate this dataset in the library to edit a copy.")
+            return
     frame = item["data"].copy()
     frame_signature = hashlib.sha1(pd.util.hash_pandas_object(frame, index=True).values.tobytes()).hexdigest()[:10]
     st.caption(f"{selected} · {len(frame):,} rows × {len(frame.columns):,} columns")
-    columns_key = f"library_drop_columns_{selected}"
-    st.session_state[columns_key] = [column for column in st.session_state.get(columns_key, []) if column in frame.columns]
-    remove_cols = st.multiselect(
-        "Columns to delete", list(frame.columns), key=columns_key,
-        help="Choose columns to remove from the edited dataset.",
-    )
-    edited = frame.drop(columns=remove_cols, errors="ignore")
-    render_section_description("Mark rows for deletion in the table, then save the edited dataset below.")
-    editor_frame = edited.copy()
-    delete_column = "Delete this row"
-    while delete_column in editor_frame.columns:
-        delete_column = f"_{delete_column}"
-    editor_frame.insert(0, delete_column, False)
-    changed = st.data_editor(
-        editor_frame, hide_index=True, use_container_width=True, num_rows="fixed",
+    render_section_description("Edit cells, paste data from a spreadsheet, and add or delete rows. Column selection and mapping are handled in Map columns.")
+    result = st.data_editor(
+        frame, hide_index=True, use_container_width=True, num_rows="dynamic",
         key=f"library_row_editor_{selected}_{frame_signature}",
-        column_config={delete_column: st.column_config.CheckboxColumn("Delete row")},
     )
-    delete_mask = changed[delete_column].fillna(False).astype(bool)
-    result = changed.loc[~delete_mask, edited.columns].copy()
+    metadata = [column for column in item.get("metadata_columns", []) if column in result.columns]
+    if defer_save:
+        return {
+            "data": result,
+            "metadata_columns": metadata,
+            "source_name": selected,
+            "source": pending.get("source", "") if selected == "Current upload" else item.get("filename", ""),
+            "valid": True,
+            "errors": [],
+            "operation": "edited",
+        }
     out_col, name_col, save_col = st.columns([1.2, 1.5, 1.2])
     with out_col:
-        output_mode = st.radio("Save edit as", ["Replace dataset", "Save as new dataset"], key="library_edit_mode", horizontal=True)
+        output_modes = ["Save as new dataset"] if selected == "Current upload" else ["Replace dataset", "Save as new dataset"]
+        output_mode = st.radio("Save edit as", output_modes, key=f"library_edit_mode_{hashlib.sha1(selected.encode()).hexdigest()[:8]}", horizontal=True)
     with name_col:
-        new_name = st.text_input("New dataset name", value=f"{selected} · edited", key="library_edit_name", disabled=output_mode == "Replace dataset")
+        new_name = st.text_input(
+            "Name edited dataset", value=f"{selected} · edited",
+            key=f"library_edit_name_{hashlib.sha1(selected.encode()).hexdigest()[:8]}",
+            disabled=output_mode == "Replace dataset",
+        )
     with save_col:
         st.write("")
         if st.button("Save edited dataset", type="primary", key="save_library_edit", use_container_width=True):
             try:
-                metadata = [column for column in item.get("metadata_columns", []) if column in result.columns]
                 if output_mode == "Replace dataset":
                     replace_dataset(selected, result, metadata_columns=metadata)
                     st.success(f"Updated **{selected}** ({len(result):,} rows).")
                 else:
-                    actual = register_dataset(result, new_name, metadata_columns=metadata)
+                    actual = register_dataset(result, new_name, pending.get("source", "") if selected == "Current upload" else "", metadata_columns=metadata)
                     st.success(f"Saved edited data as **{actual}**.")
                 st.rerun()
             except Exception as exc:
                 st.error(f"Could not save edited dataset: {exc}")
 
-    st.divider()
-    st.subheader("Combine datasets")
-    render_section_description("Map incoming columns and validate them before combining records. Choose a new DataDive dataset, an existing library dataset, or an M3G reference database as the destination.")
-    destination_options = ["New DataDive dataset", *names, "M3G reference database"]
-    destination = st.selectbox("Destination", destination_options, key="library_combine_destination")
 
-    if destination == "M3G reference database":
+
+def render_dataset_combiner():
+    """Combine mapped datasets into a new or replacement library entry."""
+    library = ensure_dataset_registry()
+    names = list(library)
+    if not names:
+        st.info("Import a dataset first to combine it.")
+        return
+    st.divider()
+    st.subheader("🔀 Combine datasets")
+    render_section_description("Map incoming columns and validate them before combining records. Save the result as a new dataset, replace an existing dataset, or update an M3G database.")
+    output_mode = st.radio(
+        "Combination result",
+        ["Save as a new dataset", "Replace selected dataset", "Update an M3G database"],
+        key="library_combine_output_mode",
+        horizontal=True,
+    )
+
+    if output_mode == "Update an M3G database":
         from .composition_library_ui import render_m3g_dataset_combination
         render_m3g_dataset_combination()
         return
 
-    if destination == "New DataDive dataset":
-        result_name = st.text_input("Combined dataset name", value="Combined dataset", key="library_combine_name")
+    target_name = None
+    if output_mode == "Save as a new dataset":
+        result_name = st.text_input("Name combined dataset", value="Combined dataset", key="library_combine_name")
         source_options = names
     else:
-        source_options = [name for name in names if name != destination]
+        replace_options = [name for name in names if not is_default_dataset(library[name])]
+        if not replace_options:
+            st.info("There are no editable datasets available to replace. Save the combination as a new dataset instead.")
+            return
+        target_name = st.selectbox(
+            "Dataset to replace", replace_options, key="library_combine_target",
+            format_func=lambda name: dataset_display_name(name, library),
+        )
+        source_options = [name for name in names if name != target_name]
 
     st.session_state["library_combine_sources"] = [
         name for name in st.session_state.get("library_combine_sources", []) if name in source_options
@@ -251,14 +285,15 @@ def render_dataset_editor_and_combiner():
     source_names = st.multiselect(
         "Datasets to combine", source_options, default=[], key="library_combine_sources",
         help="Select one or more sources. Map their columns to the output schema below.",
+        format_func=lambda name: dataset_display_name(name, library),
     )
     if not source_names:
         st.info("Select source datasets to map their columns and review the combination.")
         return
 
     destination_columns = []
-    if destination != "New DataDive dataset":
-        destination_columns.extend(str(column) for column in library[destination]["data"].columns)
+    if target_name is not None:
+        destination_columns.extend(str(column) for column in library[target_name]["data"].columns)
     mapping_rows = []
     for source_name in source_names:
         source_item = library[source_name]
@@ -283,7 +318,7 @@ def render_dataset_editor_and_combiner():
 
     ignore_label = "— Ignore —"
     mapping_signature = hashlib.sha1(
-        repr((destination, tuple(source_names), tuple(destination_columns))).encode("utf-8")
+        repr((output_mode, target_name, tuple(source_names), tuple(destination_columns))).encode("utf-8")
     ).hexdigest()[:12]
     st.markdown("#### Map and validate columns")
     render_section_description("Rename or align each incoming column to the destination schema. Mark fields as metadata or data, or ignore them.")
@@ -326,11 +361,11 @@ def render_dataset_editor_and_combiner():
         mapped_frames.append(mapped_frame)
         mapped_metadata.update(column for column, role in roles.items() if role == "Metadata")
 
-    if destination != "New DataDive dataset":
-        destination_frame = library[destination]["data"].copy()
+    if target_name is not None:
+        destination_frame = library[target_name]["data"].copy()
         destination_frame.columns = [str(column) for column in destination_frame.columns]
         mapped_frames.insert(0, destination_frame)
-        mapped_metadata.update(str(column) for column in library[destination].get("metadata_columns", []))
+        mapped_metadata.update(str(column) for column in library[target_name].get("metadata_columns", []))
     combined_preview = pd.concat(mapped_frames, ignore_index=True, sort=False)
     mapped_metadata = [column for column in combined_preview.columns if column in mapped_metadata]
     if not len(combined_preview.columns):
@@ -344,32 +379,88 @@ def render_dataset_editor_and_combiner():
         st.success(f"Column mapping is valid · {len(mapped_metadata)} metadata columns · {len(combined_preview.columns) - len(mapped_metadata)} data columns")
     st.caption(f"Mapped preview · {len(combined_preview):,} rows × {len(combined_preview.columns):,} columns")
     st.dataframe(combined_preview.head(12), use_container_width=True, hide_index=True)
-    button_label = "Append to destination" if destination != "New DataDive dataset" else "Save combined dataset"
-    if st.button(button_label, type="primary", key="combine_library_datasets", use_container_width=True, disabled=bool(mapping_errors)):
+    confirmed_replace = True
+    if target_name is not None:
+        st.warning(f"This will replace **{dataset_display_name(target_name, library)}** with the existing records plus the selected datasets.")
+        confirmed_replace = st.checkbox(
+            f"Replace {dataset_display_name(target_name, library)} with this combination",
+            key="confirm_library_combine_replace",
+        )
+    button_label = "Replace selected dataset" if target_name is not None else "Save combined dataset"
+    if st.button(
+        button_label, type="primary", key="combine_library_datasets", use_container_width=True,
+        disabled=bool(mapping_errors) or not confirmed_replace or (output_mode == "Save as a new dataset" and not result_name.strip()),
+    ):
         try:
-            if destination == "New DataDive dataset":
+            if target_name is None:
                 actual = register_dataset(combined_preview, result_name, metadata_columns=mapped_metadata)
                 st.success(f"Combined datasets saved as **{actual}**.")
             else:
-                replace_dataset(destination, combined_preview, metadata_columns=mapped_metadata)
+                replace_dataset(target_name, combined_preview, metadata_columns=mapped_metadata)
                 appended_rows = sum(len(library[name]["data"]) for name in source_names)
-                st.success(f"Appended {appended_rows:,} records to **{destination}**.")
+                st.success(f"Replaced **{target_name}** with the combined dataset, including {appended_rows:,} incoming rows.")
             st.rerun()
         except Exception as exc:
             st.error(f"Could not combine datasets: {exc}")
 
-
-def render_dataset_library():
+def render_dataset_library(*, show_management_links=False):
     """Show named datasets, analysis/comparison roles, and per-dataset previews."""
-    st.divider()
+    pending_name = st.session_state.pop("_pending_dataset_library_name", None)
+    if pending_name is not None:
+        st.session_state["dataset_library_name"] = pending_name
+    st.session_state.setdefault("dataset_library_name", "My DataDive library")
     st.markdown(
         "<style>.st-key-dataset-library-panel { background: #f3f5f7; "
         "border: 1px solid #e3e7eb; border-radius: 0.75rem; "
-        "padding: 1.25rem 1.5rem; }</style>",
+        "padding: 1.25rem 1.5rem; }"
+        ".dataset-library-heading { font-size:1.6rem;font-weight:750;line-height:1.2;color:#123B63;margin:.25rem 0 .75rem; }"
+        ".st-key-library_panel_combine_datasets button { background:#087f75;color:#fff;border-color:#087f75; }"
+        ".st-key-library_panel_combine_datasets button:hover { background:#06675f;color:#fff;border-color:#06675f; }"
+        ".st-key-library_panel_delete_dataset button { color:#b42318;border-color:#e6aaa6; }"
+        ".st-key-library_panel_delete_dataset button:hover { background:#fff0ef;color:#912018;border-color:#c84238; }"
+        ".st-key-open_library_save button,.st-key-open_library_load button,"
+        ".st-key-open_library_reset button,.st-key-close_library_persistence button,"
+        "button[kind='tertiary'],button[data-testid='stBaseButton-tertiary'] { font-weight:700 !important; }"
+        ".st-key-close_library_persistence button { background:transparent !important;color:#4b5563 !important;border-color:transparent !important; }"
+        "button[kind='tertiary'] p,button[data-testid='stBaseButton-tertiary'] p { font-weight:700 !important; }</style>",
         unsafe_allow_html=True,
     )
     with st.container(key="dataset-library-panel"):
-        st.subheader("Dataset library and preview")
+        if show_management_links:
+            heading_col, save_col, load_col, reset_col, add_col = st.columns([3.8, 1.35, 1.35, 1.45, 1.5], vertical_alignment="center")
+            with heading_col:
+                st.markdown('<div class="dataset-library-heading">📚 Dataset library</div>', unsafe_allow_html=True)
+                if st.session_state.get("library_persistence_mode") in (None, "save"):
+                    st.text_input("Library name", key="dataset_library_name")
+            active_mode = st.session_state.get("library_persistence_mode")
+            with save_col:
+                if st.button("💾 Save library", key="open_library_save", type="tertiary", help="Choose a name and download this library"):
+                    st.session_state.library_persistence_mode = "save"
+                    st.rerun()
+            with load_col:
+                if st.button("📥 Load library", key="open_library_load", type="tertiary", help="Load or combine a library"):
+                    st.session_state.library_persistence_mode = "load"
+                    st.rerun()
+            with reset_col:
+                if st.button("↻ Reset library", key="open_library_reset", type="tertiary", help="Clear this library"):
+                    st.session_state.library_persistence_mode = "reset"
+                    st.rerun()
+            with add_col:
+                if st.button("📁 Add dataset", type="primary", key="library_panel_import_dataset", use_container_width=True):
+                    st.session_state.manage_open_section = "import"
+                    st.session_state.library_persistence_mode = None
+                    st.rerun()
+        else:
+            st.markdown('<div class="dataset-library-heading">📚 Dataset library</div>', unsafe_allow_html=True)
+        if show_management_links and st.session_state.get("library_persistence_mode"):
+            _render_library_persistence_entry()
+            return
+        if show_management_links:
+            st.success(
+                "Built-in Pyrolite reference compositions · "
+                "[Explore Pyrolite](https://pyrolite.readthedocs.io/)",
+                icon="🧪",
+            )
         dataset_library = ensure_dataset_registry()
         dataset_names = list(dataset_library)
         if not dataset_names:
@@ -380,62 +471,226 @@ def render_dataset_library():
         if current_main not in dataset_names:
             current_main = dataset_names[0]
             activate_main_dataset(current_main)
-        if st.session_state.get("main_dataset_selector") not in dataset_names:
-            st.session_state["main_dataset_selector"] = dataset_names[0]
-
-        selected_main = st.selectbox(
-            "Main analysis dataset", dataset_names, index=dataset_names.index(current_main),
-            key="main_dataset_selector", on_change=_activate_selected_main_dataset,
-            help="This dataset is used by Data Processing and as the primary dataset in Plots & diagrams and Statistical analysis.",
-        )
-        if selected_main != st.session_state.get("main_dataset_name"):
-            activate_main_dataset(selected_main)
-
-        compare_options = [name for name in dataset_names if name != selected_main]
-        valid_comparisons = [name for name in st.session_state.get("comparison_dataset_names", []) if name in compare_options]
-        if "comparison_dataset_selector" in st.session_state:
-            st.session_state.comparison_dataset_selector = [
-                name for name in st.session_state.comparison_dataset_selector if name in compare_options
+        if show_management_links:
+            overview_comparisons = [
+                name for name in st.session_state.get("comparison_dataset_names", [])
+                if name in dataset_names
             ]
-        selected_comparisons = st.multiselect(
-            "Datasets to include for comparison", compare_options, default=valid_comparisons,
-            key="comparison_dataset_selector",
-            help="Comparison datasets are available alongside the main dataset in visualizations and statistics.",
-        )
-        st.session_state.comparison_dataset_names = selected_comparisons
+            overview_rows = [{
+                "Dataset": dataset_display_name(name, dataset_library),
+                "Records": len(dataset_library[name]["data"]),
+                "Role": "Main analysis" if name == current_main else ("Comparison" if name in overview_comparisons else "Available"),
+            } for name in dataset_names]
+            table_version = st.session_state.get("library_overview_version", 0)
+            overview_event = st.dataframe(
+                pd.DataFrame(overview_rows), use_container_width=True, hide_index=True,
+                key=f"library_overview_table_{table_version}",
+                on_select="rerun", selection_mode="multi-row",
+            )
+            st.caption("Select one or more rows in the overview to use the actions below.")
+            selected_rows = getattr(getattr(overview_event, "selection", None), "rows", [])
+            selected_for_management = [dataset_names[index] for index in selected_rows if 0 <= index < len(dataset_names)]
+            selected_main = selected_for_management[0] if len(selected_for_management) == 1 else current_main
+            analysis_main = current_main
+            selected_comparisons = [name for name in st.session_state.get("comparison_dataset_names", []) if name in dataset_names]
+        else:
+            if st.session_state.get("main_dataset_selector") not in dataset_names:
+                st.session_state["main_dataset_selector"] = dataset_names[0]
+            selected_main = st.selectbox(
+                "Main analysis dataset", dataset_names, index=dataset_names.index(current_main),
+                key="main_dataset_selector", on_change=_activate_selected_main_dataset,
+                format_func=lambda name: dataset_display_name(name, dataset_library),
+                help="This dataset is used by Data Processing and as the primary dataset in Plots & diagrams and Statistical analysis.",
+            )
+            if selected_main != st.session_state.get("main_dataset_name"):
+                activate_main_dataset(selected_main)
+                st.session_state.edit_workspace_dataset = selected_main
+            analysis_main = selected_main
+            compare_options = [name for name in dataset_names if name != selected_main]
+            valid_comparisons = [name for name in st.session_state.get("comparison_dataset_names", []) if name in compare_options]
+            saved_comparisons = st.session_state.get("comparison_dataset_selector", valid_comparisons)
+            st.session_state.comparison_dataset_selector = [
+                name for name in saved_comparisons if name in compare_options
+            ]
+            selected_comparisons = st.multiselect(
+                "Datasets to include for comparison", compare_options,
+                key="comparison_dataset_selector",
+                format_func=lambda name: dataset_display_name(name, dataset_library),
+                help="Comparison datasets are available alongside the main dataset in visualizations and statistics.",
+            )
+            st.session_state.comparison_dataset_names = selected_comparisons
 
-        role_rows = []
+        if show_management_links:
+            read_only_selected = [name for name in selected_for_management if is_default_dataset(dataset_library[name])]
+            if read_only_selected:
+                read_only_labels = ", ".join(dataset_display_name(name, dataset_library) for name in read_only_selected)
+                st.info(f"{read_only_labels} are read-only. Duplicate a dataset to create an editable copy.")
+
+        if not show_management_links:
+            role_rows = []
+            for name in dataset_names:
+                item = dataset_library[name]
+                role_rows.append({
+                    "Dataset": dataset_display_name(name, dataset_library),
+                    "Records": len(item["data"]),
+                    "Role": "Main analysis" if name == analysis_main else ("Comparison" if name in selected_comparisons else "Available"),
+                })
+            st.dataframe(pd.DataFrame(role_rows), use_container_width=True, hide_index=True)
+
+        if show_management_links:
+            rename_col, edit_col, format_col, export_col, spacer_col, combine_col, duplicate_col, delete_col = st.columns(
+                [1.0, 0.8, 0.9, 0.8, 1.2, 1.1, 1.1, 1.0]
+            )
+            selected_one = selected_for_management[0] if len(selected_for_management) == 1 else None
+            selected_is_read_only = selected_one is not None and is_default_dataset(dataset_library[selected_one])
+            selected_are_read_only = any(is_default_dataset(dataset_library[name]) for name in selected_for_management)
+            with rename_col:
+                if st.button("✏️ Rename", key="library_panel_rename_dataset", disabled=selected_one is None or selected_is_read_only, use_container_width=True):
+                    st.session_state.library_pending_rename = selected_one
+                    st.rerun()
+            with edit_col:
+                if st.button("🛠️ Edit", key="library_panel_edit_dataset", use_container_width=True, disabled=selected_one is None or selected_is_read_only):
+                    st.session_state.edit_workspace_dataset = selected_one
+                    st.session_state.library_persistence_mode = None
+                    st.switch_page("pages/4_Edit_Datasets.py")
+            if selected_one:
+                export_frame = dataset_library[selected_one]["data"]
+                with format_col:
+                    export_format = st.selectbox("Export format", ["CSV", "Excel"], key="library_panel_export_format", label_visibility="collapsed")
+                export_data, export_ext, export_mime = export_dataset_bytes(export_frame, export_format)
+                with export_col:
+                    st.download_button("📤 Export", export_data, f"{selected_one.strip().replace(' ', '_')}.{export_ext}", export_mime, key="library_panel_export_dataset", use_container_width=True)
+            else:
+                with format_col:
+                    st.selectbox("Export format", ["CSV", "Excel"], key="library_panel_export_format_disabled", disabled=True, label_visibility="collapsed")
+                with export_col:
+                    st.button("📤 Export", key="library_panel_export_dataset_disabled", disabled=True, use_container_width=True)
+            with combine_col:
+                if st.button("🔀 Combine", key="library_panel_combine_datasets", disabled=len(selected_for_management) < 2):
+                    st.session_state.library_combine_destination = "New DataDive dataset"
+                    st.session_state.library_combine_sources = list(selected_for_management)
+                    st.session_state.manage_open_section = "combine"
+                    st.session_state.library_persistence_mode = None
+                    st.rerun()
+            with duplicate_col:
+                if st.button("📄 Duplicate", key="library_panel_duplicate_dataset", disabled=not selected_for_management):
+                    copied_names = [duplicate_dataset(name) for name in selected_for_management]
+                    st.session_state.library_overview_version = st.session_state.get("library_overview_version", 0) + 1
+                    st.session_state["_dataset_library_action_notice"] = (
+                        "Created copies: " + ", ".join(f"**{name}**" for name in copied_names) + "."
+                    )
+                    st.rerun()
+            with delete_col:
+                if st.button("🗑️ Delete", key="library_panel_delete_dataset", disabled=not selected_for_management or selected_are_read_only):
+                    st.session_state.library_pending_delete = list(selected_for_management)
+                    st.session_state.pop("confirm_library_dataset_delete", None)
+
+            action_notice = st.session_state.pop("_dataset_library_action_notice", None)
+            if action_notice:
+                st.success(action_notice)
+
+            pending_rename = st.session_state.get("library_pending_rename")
+            if pending_rename in dataset_names and not is_default_dataset(dataset_library[pending_rename]):
+                st.markdown(f"Rename **{pending_rename}**")
+                rename_col_input, rename_col_confirm, rename_col_cancel = st.columns([3, 1, 1])
+                rename_key = f"library_rename_value_{hashlib.sha1(pending_rename.encode()).hexdigest()[:10]}"
+                with rename_col_input:
+                    proposed_name = st.text_input("New dataset name", value=pending_rename, key=rename_key)
+                with rename_col_confirm:
+                    if st.button("Save name", type="primary", key="confirm_library_rename", use_container_width=True):
+                        try:
+                            renamed = rename_dataset(pending_rename, proposed_name)
+                            st.session_state.library_overview_version = st.session_state.get("library_overview_version", 0) + 1
+                            st.session_state["_dataset_library_action_notice"] = f"Renamed dataset to **{renamed}**."
+                            st.session_state.pop("library_pending_rename", None)
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Could not rename the dataset: {exc}")
+                with rename_col_cancel:
+                    if st.button("Cancel", key="cancel_library_rename", use_container_width=True):
+                        st.session_state.pop("library_pending_rename", None)
+                        st.rerun()
+
+            pending_delete = st.session_state.get("library_pending_delete")
+            if (
+                isinstance(pending_delete, list) and pending_delete
+                and all(name in dataset_names and not is_default_dataset(dataset_library[name]) for name in pending_delete)
+            ):
+                dataset_list = ", ".join(f"**{name}**" for name in pending_delete)
+                st.warning(f"Delete {dataset_list} from this library? This removes these datasets from the current library.")
+                confirm_delete = st.checkbox("Confirm dataset deletion", key="confirm_library_dataset_delete")
+                confirm_col, cancel_col = st.columns(2)
+                with confirm_col:
+                    if st.button("Confirm delete", type="primary", key="confirm_library_dataset_delete_button", disabled=not confirm_delete):
+                        for name in pending_delete:
+                            remove_dataset(name)
+                        st.session_state.pop("library_pending_delete", None)
+                        st.session_state.library_overview_version = st.session_state.get("library_overview_version", 0) + 1
+                        st.rerun()
+                with cancel_col:
+                    if st.button("Cancel delete", key="cancel_library_dataset_delete_button"):
+                        st.session_state.pop("library_pending_delete", None)
+                        st.session_state.pop("confirm_library_dataset_delete", None)
+                        st.rerun()
+            elif pending_delete:
+                st.session_state.pop("library_pending_delete", None)
+                st.session_state.pop("confirm_library_dataset_delete", None)
+        preview_candidates = selected_for_management if show_management_links and selected_for_management else [selected_main]
+        preview_name = next(iter(preview_candidates), None)
+        if preview_name is not None:
+            selected_frame = dataset_library[preview_name]["data"]
+            st.markdown(f"**Preview: {dataset_display_name(preview_name, dataset_library)}** · {len(selected_frame):,} rows × {len(selected_frame.columns):,} columns")
+            st.dataframe(selected_frame.head(20), use_container_width=True, hide_index=True)
+
         for name in dataset_names:
             item = dataset_library[name]
-            role_rows.append({
-                "Dataset": name,
-                "Records": len(item["data"]),
-                "Role": "Main analysis" if name == selected_main else ("Comparison" if name in selected_comparisons else "Available"),
-            })
-        st.dataframe(pd.DataFrame(role_rows), use_container_width=True, hide_index=True)
-
-        for name in dataset_names:
-            item = dataset_library[name]
-            role = "Main analysis" if name == selected_main else ("Comparison" if name in selected_comparisons else "Available")
-            with st.expander(f"{name} · {role} · {len(item['data']):,} records"):
+            role = "Main analysis" if name == analysis_main else ("Comparison" if name in selected_comparisons else "Available")
+            with st.expander(f"{dataset_display_name(name, dataset_library)} · {role} · {len(item['data']):,} records"):
                 if item.get("filename"):
                     st.caption(f"Imported from: {item['filename']}")
-                if item.get("source") == "Bundled M3G shipped reference database":
-                    render_section_description(
-                        "Bundled with DataDive and available in the shared dataset library. "
-                        "Removing it here does not change the original M3G database; save the library "
-                        "afterward to keep it removed across sessions."
-                    )
+                if is_default_dataset(item):
+                    render_section_description("Bundled reference dataset · read-only. Duplicate this dataset to create an editable copy.")
                 st.dataframe(item["data"].head(20), use_container_width=True, hide_index=True)
-                st.download_button(
-                    f"Download {name}", item["data"].to_csv(index=False).encode("utf-8"),
-                    file_name=f"{name.strip().replace(' ', '_')}.csv", mime="text/csv",
-                    key=f"download_dataset_{name}",
-                )
-                if item.get("source") == "Bundled M3G shipped reference database":
-                    if st.button(
-                        "Remove shipped M3G dataset from library",
-                        key="remove_shipped_m3g_dataset",
-                    ):
-                        remove_dataset(name)
-                        st.rerun()
+                if show_management_links:
+                    preview_rename_col, preview_edit_col, preview_format_col, preview_export_col, preview_spacer_col, preview_duplicate_col, preview_delete_col = st.columns(
+                        [1.0, 0.8, 0.9, 0.8, 2.0, 1.1, 1.0]
+                    )
+                    with preview_rename_col:
+                        read_only_default = is_default_dataset(item)
+                        if st.button("✏️ Rename", key=f"rename_preview_{name}", use_container_width=True, disabled=read_only_default):
+                            st.session_state.library_pending_rename = name
+                            st.rerun()
+                    with preview_edit_col:
+                        if st.button("🛠️ Edit", key=f"edit_preview_{name}", use_container_width=True, disabled=read_only_default):
+                            st.session_state.edit_workspace_dataset = name
+                            st.session_state.library_persistence_mode = None
+                            st.switch_page("pages/4_Edit_Datasets.py")
+                    with preview_format_col:
+                        preview_export_format = st.selectbox(
+                            "Export format", ["CSV", "Excel"],
+                            key=f"export_format_{name}", label_visibility="collapsed",
+                        )
+                    preview_export_data, preview_export_ext, preview_export_mime = export_dataset_bytes(item["data"], preview_export_format)
+                    with preview_export_col:
+                        st.download_button(
+                            "Export", preview_export_data,
+                            file_name=f"{name.strip().replace(' ', '_')}.{preview_export_ext}", mime=preview_export_mime,
+                            key=f"download_dataset_{name}", use_container_width=True,
+                        )
+                    with preview_duplicate_col:
+                        if st.button("📄 Duplicate", key=f"duplicate_preview_{name}"):
+                            copied_name = duplicate_dataset(name)
+                            st.session_state.library_overview_version = st.session_state.get("library_overview_version", 0) + 1
+                            st.session_state["_dataset_library_action_notice"] = f"Created **{copied_name}** as a copy."
+                            st.rerun()
+                    with preview_delete_col:
+                        if st.button("🗑️ Delete", key=f"delete_preview_{name}", disabled=read_only_default):
+                            st.session_state.library_pending_delete = [name]
+                            st.session_state.pop("confirm_library_dataset_delete", None)
+                            st.rerun()
+                else:
+                    st.download_button(
+                        f"📤 Download {name}", item["data"].to_csv(index=False).encode("utf-8"),
+                        file_name=f"{name.strip().replace(' ', '_')}.csv", mime="text/csv",
+                        key=f"download_dataset_{name}",
+                    )

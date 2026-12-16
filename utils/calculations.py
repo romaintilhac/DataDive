@@ -7,7 +7,7 @@ from utils.constants import (
     LAMBDA_147SM, LAMBDA_176LU, CHUR_143ND_144ND, CHUR_176HF_177HF,
     CHUR_147SM_144ND, CHUR_176LU_177HF, HFND_ARRAY_A, HFND_ARRAY_B,
     DM_143ND_144ND, DM_176HF_177HF, ABUNDANCE_147SM, ABUNDANCE_144ND,
-    ABUNDANCE_176LU, ABUNDANCE_177HF
+    ABUNDANCE_176LU, ABUNDANCE_177HF, ATOMIC_MASSES
 )
 
 class GeochemicalCalculator:
@@ -95,8 +95,10 @@ class GeochemicalCalculator:
     def calculate_lu_hf_ratio(self, df: pd.DataFrame) -> pd.Series:
         """Calculate 176Lu/177Hf ratio"""
         if 'Lu' in df.columns and 'Hf' in df.columns:
-            # Use improved calculation with proper atomic masses
-            lu_hf_ratio = (df['Lu'] / df['Hf']) * (ABUNDANCE_176LU / ABUNDANCE_177HF)
+            lu_hf_ratio = (
+                (df['Lu'] / ATOMIC_MASSES['Lu']) * ABUNDANCE_176LU
+                / ((df['Hf'] / ATOMIC_MASSES['Hf']) * ABUNDANCE_177HF)
+            )
             return lu_hf_ratio
         else:
             return pd.Series(np.nan, index=df.index)
@@ -104,8 +106,10 @@ class GeochemicalCalculator:
     def calculate_sm_nd_ratio(self, df: pd.DataFrame) -> pd.Series:
         """Calculate 147Sm/144Nd ratio"""
         if 'Sm' in df.columns and 'Nd' in df.columns:
-            # Use improved calculation with proper atomic abundances
-            sm_nd_ratio = (df['Sm'] / df['Nd']) * (ABUNDANCE_147SM / ABUNDANCE_144ND)
+            sm_nd_ratio = (
+                (df['Sm'] / ATOMIC_MASSES['Sm']) * ABUNDANCE_147SM
+                / ((df['Nd'] / ATOMIC_MASSES['Nd']) * ABUNDANCE_144ND)
+            )
             return sm_nd_ratio
         else:
             return pd.Series(np.nan, index=df.index)

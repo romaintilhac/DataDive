@@ -8,7 +8,8 @@ from utils.data_processing import DataProcessor
 from utils.multi_file_loader import MultiFileLoader
 from utils.dataset_library_ui import render_dataset_library
 from utils.data_status_ui import render_current_data_status
-from utils.dataset_import_ui import prepare_imported_dataframe, render_raw_dataset_save
+from utils.dataset_import_ui import make_unique_column_names, prepare_imported_dataframe, render_raw_dataset_save
+from utils.dataset_registry import register_dataset
 
 
 if "main_data" not in st.session_state:
@@ -45,19 +46,48 @@ if uploaded_files and len(uploaded_files) == 1:
          + hashlib.sha256(uploaded_file.getvalue()).hexdigest()).encode("utf-8")
     ).hexdigest()
     pending = st.session_state.get("pending_dataset_import", {})
-    if (pending.get("signature") != import_signature
-            and st.session_state.get("last_saved_dataset_import_signature") != import_signature):
+    if file_type in {"xlsx", "xls"}:
+        try:
+            sheet_names = pd.ExcelFile(uploaded_file).sheet_names
+        except Exception as exc:
+            st.error(f"Could not read workbook sheets: {exc}")
+            sheet_names = []
+        if sheet_names:
+            sheet_mode = st.radio(
+                "Excel sheet handling", ["Create a dataset per sheet", "Choose a sheet"],
+                horizontal=True, key="excel_sheet_mode",
+            )
+            if sheet_mode == "Create a dataset per sheet":
+                st.caption("Each sheet will be saved as filename_sheetname.")
+                if st.button("Save all sheets as datasets", type="primary", key="save_excel_sheets"):
+                    saved = []
+                    for sheet_name in sheet_names:
+                        frame = make_unique_column_names(pd.read_excel(uploaded_file, sheet_name=sheet_name))
+                        name = f"{uploaded_file.name.rsplit('.', 1)[0]}_{sheet_name}"
+                        saved.append(register_dataset(frame, name, uploaded_file.name))
+                    st.success("Saved workbook sheets: " + ", ".join(f"**{name}**" for name in saved))
+            else:
+                chosen_sheet = st.selectbox("Sheet name", sheet_names, key="excel_selected_sheet")
+                import_signature = f"{import_signature}:{chosen_sheet}"
+                if pending.get("signature") != import_signature:
+                    df = make_unique_column_names(pd.read_excel(uploaded_file, sheet_name=chosen_sheet))
+                    st.session_state.pending_dataset_import = {
+                        "data": prepare_imported_dataframe(df), "raw_data": df.copy(),
+                        "name": f"{uploaded_file.name.rsplit('.', 1)[0]}_{chosen_sheet}",
+                        "raw_name": f"{uploaded_file.name.rsplit('.', 1)[0]}_{chosen_sheet}",
+                        "source": uploaded_file.name, "signature": import_signature,
+                    }
+    elif (pending.get("signature") != import_signature
+          and st.session_state.get("last_saved_dataset_import_signature") != import_signature):
         with st.spinner(f"Loading {uploaded_file.name}..."):
             df = data_processor.load_file(uploaded_file, file_type)
             if df is not None:
-                raw_df = df.copy()
+                df = make_unique_column_names(df)
                 st.session_state.pending_dataset_import = {
-                    "data": prepare_imported_dataframe(df),
-                    "raw_data": raw_df,
+                    "data": prepare_imported_dataframe(df), "raw_data": df.copy(),
                     "name": uploaded_file.name.rsplit(".", 1)[0],
                     "raw_name": uploaded_file.name.rsplit(".", 1)[0],
-                    "source": uploaded_file.name,
-                    "signature": import_signature,
+                    "source": uploaded_file.name, "signature": import_signature,
                 }
 
 if uploaded_files and len(uploaded_files) > 1:
@@ -73,6 +103,7 @@ if uploaded_files and len(uploaded_files) > 1:
         with st.spinner(f"Loading {uploaded_file.name}..."):
             try:
                 df = multi_file_loader.load_file(uploaded_file, file_type, file_label=uploaded_file.name)
+                df = make_unique_column_names(df)
                 files_dict[uploaded_file.name] = df
                 file_info.append({
                     'filename': uploaded_file.name,

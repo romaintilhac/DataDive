@@ -28,7 +28,7 @@ Use **Add to gallery** under a plot in **7. Plots & diagrams**. Open **8. Plot g
 
 Datasets stay in the shared library while the current Streamlit session is open. In **3. Manage library**, choose **Save library on this computer** to save an archive at `~/.datadive/dataset_library.zip`. DataDive reloads that archive automatically when a new session starts. Download a ZIP backup to transfer or archive it, then choose **Load library…**. DataDive asks whether to replace the current session library or add the backup datasets to it; adding renames datasets whose names already exist. Save again to keep the loaded library across sessions.
 
-By default, the library includes the shipped M3G reference dataset and **Pyrolite Reference Compositions**, a 38-row dataset of Pyrolite's bundled reference compositions standardized to ppm and retaining their reference citations and DOIs. Either default dataset can be removed from the library if not needed.
+By default, the library includes **Pyrolite Reference Compositions**, a 38-row dataset of Pyrolite's bundled reference compositions standardized to ppm and retaining their reference citations and DOIs. Duplicate it to make an editable copy; the built-in reference remains read-only.
 
 The reset option clears the current session library and removes the saved archive after you type **RESET LIBRARY**. It does not remove M3G reference libraries.
 

@@ -116,11 +116,21 @@ ISOTOPE_ABUNDANCES = {
 # Column ordering for data presentation
 META_ORDER = "Sample Lithology Unit Zone Distance Lat(N) Long(E) dup# run#".split()
 ME_ORDER = "SiO2 TiO2 Al2O3 Cr2O3 Fe2O3 Fe2O3T FeO FeOT NiO MnO MgO CaO Na2O K2O P2O5 LOI Total".split()
-ME_RATIO_ORDER = "Mg#".split()
+ME_RATIO_ORDER = "Mg# Fe# A/NK A/CNK MALI K2O/Na2O FeO/MgO FeOt/MgO CaO/Al2O3 TiO2/Al2O3 MgO/SiO2".split()
 TE_ORDER = (
     "La Ce Pr Nd Sm Eu Gd Tb Dy Ho Er Tm Yb Lu "
     "F Cl H Ag As Au B Ba Be Bi Br C Ca Cd Co Cr Cs Cu Ga Ge Hf In "
     "Ir K Li Mn Mo N Na Nb Ni Os P Pb Pd Pt Rb Re Rh Ru Sb Sc Se Sn Sr Ta Te Th Ti Tl U V W Y Zn Zr"
+).split() + "ΣREE Eu/Eu* Ce/Ce*".split()
+# Common trace element and oxide ratios produced by the calculation tools. Keep
+# these with their geochemical families rather than leaving them at the end of
+# reordered tables.
+TE_RATIO_ORDER = (
+    "La/Yb La/Sm La/Lu Ce/Yb Sm/Nd Sm/Yb Gd/Yb Gd/Lu Dy/Yb Tb/Yb "
+    "Rb/Sr Ba/Rb Ba/Sr Ba/La Ba/Nb Ba/Th Rb/Cs K/Rb K/Ba Sr/Nd Cs/Rb "
+    "Pb/Ce Ce/Pb Nb/Ta Zr/Hf Zr/Y Nb/Y Nb/U Th/U Th/Nb U/Nb La/Nb "
+    "Th/Yb Nb/Yb Sr/Y Ti/Y Ti/V Cr/Ni Ni/Co Ni/Cr V/Sc Sc/Yb Co/Ni "
+    "Cu/Zn Ni/MgO"
 ).split()
 ISO_ORDER = (
     "87Rb/86Sr 87Sr/86Sr 87Sr/86Sr(i) "

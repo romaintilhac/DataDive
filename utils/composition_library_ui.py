@@ -66,7 +66,7 @@ def _use_database(database, label, dataset_name=None):
 def render_composition_library():
     hosted = is_ephemeral_hosted_mode()
     manager = None if hosted else DatabaseManager()
-    st.subheader("Manage M3G database")
+    st.subheader("🧪 Manage M3G database")
     render_section_description("M3G (Modelling Mantle Magmatism for Geochemists) is the built-in reference database. Browse its data, add it to this session, or create an editable copy.")
     st.warning("Under development: M3G and its database are still under development; available data and features may change.")
 
@@ -84,7 +84,7 @@ def render_composition_library():
         choices.append(LOCAL_BUILTIN_LABEL)
     choices.extend(saved_names)
 
-    with st.expander("Browse and add M3G reference data", expanded=True):
+    with st.expander("🔎 Browse and add M3G reference data", expanded=True):
         if st.session_state.get("m3g_database_to_inspect") not in choices:
             st.session_state.pop("m3g_database_to_inspect", None)
         selected = st.selectbox("Database to inspect", choices, key="m3g_database_to_inspect")
@@ -109,7 +109,7 @@ def render_composition_library():
 
                 use_col, copy_col = st.columns(2)
                 with use_col, st.container(border=True):
-                    st.markdown("**Use in this session**")
+                    st.markdown("**📥 Use in this session**")
                     render_section_description("Adds a working dataset for this DataDive session. This does not save a reusable M3G library.")
                     suggested_name = {
                         SHIPPED_BUILTIN_LABEL: "M3G Built-in Reference",
@@ -127,7 +127,7 @@ def render_composition_library():
                         st.markdown("**Hosted session**")
                         st.caption("Only the bundled read-only M3G reference is available here. Run DataDive locally to create or update a persistent M3G library.")
                     elif bundled is not None:
-                        st.markdown("**Create an editable copy**")
+                        st.markdown("**🧬 Create an editable copy**")
                         render_section_description("Creates a persistent, user-named copy of the shipped M3G references. Maintain or update this copy independently from the read-only original.")
                         clone_name = st.text_input(
                             "Library name", value="M3G_Reference_Copy", key="m3g_clone_name",

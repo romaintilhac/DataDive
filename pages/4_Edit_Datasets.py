@@ -1,0 +1,301 @@
+import hashlib
+
+import pandas as pd
+import streamlit as st
+
+from utils.navigation import render_page_intro, render_section_description, render_sidebar_navigation
+from utils.dataset_library_ui import export_dataset_bytes, render_dataset_editor
+from utils.dataset_import_ui import make_unique_column_names, render_dataset_import_mapping
+from utils.dataset_query_ui import render_dataset_query
+from utils.dataset_registry import (
+    activate_main_dataset,
+    dataset_display_name,
+    ensure_dataset_registry,
+    is_default_dataset,
+    register_dataset,
+    replace_dataset,
+)
+from utils.data_status_ui import render_current_data_status
+from utils.edit_calculation_ui import render_edit_calculations
+
+render_sidebar_navigation()
+st.markdown(
+    "<style>.st-key-edit-result-add-to-library button { background:#b42318 !important;color:#fff !important;border-color:#b42318 !important; }"
+    ".st-key-edit-result-add-to-library button:hover { background:#912018 !important;border-color:#912018 !important; }"
+    ".st-key-edit-add-dataset button { background:#b42318 !important;color:#fff !important;border-color:#b42318 !important; }"
+    ".st-key-edit-add-dataset button:hover { background:#912018 !important;border-color:#912018 !important; }</style>",
+    unsafe_allow_html=True,
+)
+
+def _activate_edit_selection_as_main():
+    selected = st.session_state.get("edit_workspace_dataset")
+    if selected in ensure_dataset_registry():
+        activate_main_dataset(selected)
+        st.session_state.main_dataset_selector = selected
+
+
+def _render_edit_result_save(result, source_name):
+    """Show one final preview and one save/download control for the edit workflow."""
+    if not isinstance(result, dict) or not isinstance(result.get("data"), pd.DataFrame):
+        return
+    result_frame = result["data"]
+    metadata = result.get("metadata_columns", [])
+    valid = result.get("valid", True)
+    st.divider()
+    st.subheader("📋 Preview and save")
+    st.caption(f"Working result · {len(result_frame):,} rows × {len(result_frame.columns):,} columns")
+    render_current_data_status(result_frame)
+    with st.expander("Preview working dataset", expanded=True):
+        st.dataframe(make_unique_column_names(result_frame).head(30), use_container_width=True, hide_index=True)
+    if not valid:
+        st.warning("Resolve the mapping issues above before saving this result.")
+    can_replace = (
+        result.get("operation") in {"mapped", "edited", "cleaned", "calculated"}
+        and source_name != "Current upload"
+        and source_name in ensure_dataset_registry()
+        and not is_default_dataset(ensure_dataset_registry().get(source_name))
+    )
+    save_options = ["Save as a new dataset", "Replace selected dataset"] if can_replace else ["Save as a new dataset"]
+    save_mode = st.radio("Save result", save_options, horizontal=True, key=f"edit_save_mode_{source_name}")
+    if save_mode == "Save as a new dataset":
+        suffix = result.get("operation", "edited")
+        suggested_name = f"{source_name} ({suffix})"
+        output_name = st.text_input("Name dataset", value=suggested_name, key=f"edit_result_name_{source_name}_{suffix}")
+    else:
+        output_name = source_name
+        st.warning(f"This replaces **{source_name}** in the library.")
+        confirmed = st.checkbox(f"Replace {source_name}", key=f"confirm_edit_replace_{source_name}")
+    download_col, save_col = st.columns(2)
+    with download_col:
+        export_format = st.selectbox(
+            "Export format", ["CSV", "Excel"], key=f"edit_export_format_{source_name}",
+            label_visibility="collapsed",
+        )
+        export_data, export_ext, export_mime = export_dataset_bytes(result_frame, export_format)
+        st.download_button(
+            "Export", export_data, f"{output_name}.{export_ext}", export_mime,
+            key=f"download_edit_result_{source_name}",
+            use_container_width=True,
+        )
+    with save_col:
+        with st.container(key="edit-result-add-to-library"):
+            if st.button(
+                "Replace dataset" if save_mode == "Replace selected dataset" else "Add to library",
+                type="primary", key=f"save_edit_result_{source_name}",
+                use_container_width=True, disabled=not valid or not output_name.strip()
+                or (save_mode == "Replace selected dataset" and not confirmed),
+            ):
+                if save_mode == "Replace selected dataset":
+                    saved_name = replace_dataset(source_name, result_frame, metadata_columns=metadata)
+                else:
+                    saved_name = register_dataset(result_frame, output_name, result.get("source", ""), metadata_columns=metadata)
+                # The dataset selectbox has already been instantiated this run.
+                # Queue its new value for the next run, before the widget is created.
+                st.session_state["_pending_edit_workspace_dataset"] = saved_name
+                activate_main_dataset(saved_name)
+                st.session_state.main_dataset_selector = saved_name
+                st.success(f"Saved **{saved_name}** · {len(result_frame):,} rows × {len(result_frame.columns):,} columns.")
+                st.rerun()
+
+st.title("✏️ Edit datasets")
+render_page_intro("Choose a dataset to map columns, edit values, clean data, calculate variables, or query rows. Save results as a new dataset or replace the source.")
+
+edit_library = ensure_dataset_registry()
+pending_selection = st.session_state.pop("_pending_edit_workspace_dataset", None)
+if pending_selection in edit_library:
+    st.session_state["edit_workspace_dataset"] = pending_selection
+pending_edit = st.session_state.get("pending_dataset_import")
+edit_options = (
+    ["Current upload"]
+    if isinstance(pending_edit, dict) and isinstance(pending_edit.get("data"), pd.DataFrame)
+    and pending_edit.get("library_source_name") is None else []
+) + list(edit_library)
+if edit_options:
+    if st.session_state.get("edit_workspace_dataset") not in edit_options:
+        st.session_state.edit_workspace_dataset = edit_options[0]
+    selected_edit_dataset = st.selectbox(
+        "Dataset", edit_options, key="edit_workspace_dataset",
+        on_change=_activate_edit_selection_as_main,
+        format_func=lambda name: dataset_display_name(name, edit_library) if name in edit_library else name,
+    )
+    if selected_edit_dataset in edit_library and selected_edit_dataset != st.session_state.get("main_dataset_name"):
+        activate_main_dataset(selected_edit_dataset)
+        st.session_state.main_dataset_selector = selected_edit_dataset
+
+    read_only_default = selected_edit_dataset != "Current upload" and is_default_dataset(edit_library.get(selected_edit_dataset))
+    if read_only_default:
+        st.info("Bundled default datasets are read-only. Use Duplicate in the library to create an editable copy.")
+        add_col, back_col = st.columns(2)
+        with add_col:
+            with st.container(key="edit-add-dataset"):
+                if st.button("📁 Add dataset", key="edit_add_dataset_from_read_only", type="primary", use_container_width=True):
+                    st.session_state.manage_open_section = "import"
+                    st.session_state.library_persistence_mode = None
+                    st.switch_page("pages/3_Database_Handling.py")
+        with back_col:
+            if st.button("← Back to Manage Library", key="edit_read_only_back_to_library", use_container_width=True):
+                st.session_state.manage_open_section = None
+                st.switch_page("pages/3_Database_Handling.py")
+    else:
+        mode_options = [
+            ("Map", "🧭 Map columns"),
+            ("Edit", "✏️ Edit values"),
+            ("Clean", "🧹 Clean data"),
+            ("Calculate", "📊 Calculate"),
+            ("Query", "🔎 Query rows"),
+        ]
+        active_mode = st.session_state.setdefault("manage_edit_mode", "Map")
+        mode_columns = st.columns(len(mode_options))
+        for column, (mode, label) in zip(mode_columns, mode_options):
+            with column:
+                with st.container(border=True):
+                    if st.button(
+                        label, key=f"manage_edit_mode_{mode}",
+                        type="primary" if active_mode == mode else "secondary",
+                        use_container_width=True,
+                    ):
+                        st.session_state.manage_edit_mode = mode
+                        st.rerun()
+        result = None
+        if active_mode == "Map":
+            st.subheader("🧭 Map columns")
+            result = render_dataset_import_mapping(selected_edit_dataset, show_title=False, defer_save=True)
+        elif active_mode == "Edit":
+            result = render_dataset_editor(selected_edit_dataset, defer_save=True)
+        elif active_mode == "Clean":
+            item = edit_library.get(selected_edit_dataset)
+            if selected_edit_dataset == "Current upload":
+                pending = st.session_state.get("pending_dataset_import", {})
+                clean_frame = pending.get("data", pd.DataFrame()).copy()
+                clean_metadata = []
+                clean_source = pending.get("source", "")
+            else:
+                clean_frame = item["data"].copy()
+                clean_metadata = item.get("metadata_columns", [])
+                clean_source = item.get("filename", "")
+            st.subheader("🧹 Clean dataset")
+            clean_col, fill_col = st.columns(2)
+            with clean_col:
+                drop_blank_rows = st.checkbox("Drop rows with no values", key="edit_clean_drop_rows")
+                drop_blank_columns = st.checkbox("Drop columns with no values", key="edit_clean_drop_columns")
+                duplicate_candidates = [column for column in clean_metadata if column in clean_frame.columns]
+                for column in ("Sample", "sample", "Sample ID", "Sample_ID", "ID"):
+                    if column in clean_frame.columns and column not in duplicate_candidates:
+                        duplicate_candidates.append(column)
+                sample_key = st.selectbox(
+                    "Optional identifier for duplicate removal",
+                    ["Keep all rows", *duplicate_candidates],
+                    key="edit_clean_duplicate_identifier",
+                    help="Keeps the first row for each identifier value.",
+                )
+            with fill_col:
+                numeric_columns = clean_frame.select_dtypes(include="number").columns.tolist()
+                fill_numeric = st.checkbox("Fill missing values in selected numeric columns", key="edit_clean_fill_numeric")
+                if fill_numeric:
+                    fill_columns = st.multiselect(
+                        "Numeric columns to fill", numeric_columns, default=[], key="edit_clean_fill_columns",
+                    )
+                    fill_strategy = st.selectbox(
+                        "Fill value",
+                        ["Median", "Mean (average)", "Zero", "Custom value for all selected columns", "Custom value per column", "Leave as NA"],
+                        key="edit_clean_fill_strategy",
+                        help="Fills missing cells in selected numeric columns only.",
+                    )
+                    custom_fill_all = None
+                    custom_fill_values = {}
+                    if fill_strategy == "Custom value for all selected columns":
+                        custom_fill_all = st.number_input("Custom fill value for all selected columns", value=0.0, key="edit_clean_custom_fill_all")
+                    elif fill_strategy == "Custom value per column":
+                        for column in fill_columns:
+                            custom_fill_values[column] = st.number_input(
+                                f"Fill value for {column}", value=0.0, key=f"edit_clean_custom_fill_{column}",
+                            )
+                else:
+                    fill_columns = []
+                    fill_strategy = "Leave as NA"
+                    custom_fill_all = None
+                    custom_fill_values = {}
+                render_section_description("Text and metadata columns are never changed by numeric fill.")
+
+            clean_options = (
+                drop_blank_rows, drop_blank_columns, sample_key, fill_numeric,
+                tuple(fill_columns), fill_strategy, custom_fill_all,
+                tuple(sorted(custom_fill_values.items())),
+            )
+            clean_signature = hashlib.sha1(
+                pd.util.hash_pandas_object(clean_frame, index=True).values.tobytes()
+            ).hexdigest()
+            if st.button("Apply cleaning", type="primary", key="apply_dataset_cleaning"):
+                cleaned_frame = clean_frame.copy()
+                if drop_blank_rows:
+                    cleaned_frame = cleaned_frame.dropna(how="all")
+                if drop_blank_columns:
+                    cleaned_frame = cleaned_frame.dropna(axis=1, how="all")
+                if sample_key != "Keep all rows":
+                    cleaned_frame = cleaned_frame.drop_duplicates(subset=[sample_key], keep="first")
+                if fill_numeric and fill_strategy != "Leave as NA":
+                    for column in fill_columns:
+                        if column not in cleaned_frame.columns:
+                            continue
+                        if fill_strategy == "Median":
+                            fill_value = cleaned_frame[column].median()
+                        elif fill_strategy == "Mean (average)":
+                            fill_value = cleaned_frame[column].mean()
+                        elif fill_strategy == "Zero":
+                            fill_value = 0
+                        elif fill_strategy == "Custom value for all selected columns":
+                            fill_value = custom_fill_all
+                        else:
+                            fill_value = custom_fill_values[column]
+                        if pd.notna(fill_value):
+                            cleaned_frame[column] = cleaned_frame[column].fillna(fill_value)
+                st.session_state.edit_clean_applied = {
+                    "source_name": selected_edit_dataset,
+                    "signature": clean_signature,
+                    "options": clean_options,
+                    "result": {
+                        "data": cleaned_frame,
+                        "metadata_columns": [column for column in clean_metadata if column in cleaned_frame.columns],
+                        "source_name": selected_edit_dataset,
+                        "source": clean_source,
+                        "valid": True,
+                        "errors": [],
+                        "operation": "cleaned",
+                    },
+                }
+            applied_cleaning = st.session_state.get("edit_clean_applied", {})
+            if (
+                applied_cleaning.get("source_name") == selected_edit_dataset
+                and applied_cleaning.get("signature") == clean_signature
+                and applied_cleaning.get("options") == clean_options
+            ):
+                result = applied_cleaning["result"]
+            else:
+                st.caption("Choose cleaning options, then click Apply cleaning to preview the result.")
+        elif active_mode == "Calculate":
+            if selected_edit_dataset == "Current upload":
+                pending = st.session_state.get("pending_dataset_import", {})
+                calculation_frame = pending.get("data", pd.DataFrame()).copy()
+                calculation_metadata = []
+                calculation_source = pending.get("source", "")
+            else:
+                item = edit_library.get(selected_edit_dataset, {})
+                calculation_frame = item.get("data", pd.DataFrame()).copy()
+                calculation_metadata = item.get("metadata_columns", [])
+                calculation_source = item.get("filename", "")
+            result = render_edit_calculations(
+                calculation_frame,
+                source_name=selected_edit_dataset,
+                source=calculation_source,
+                metadata_columns=calculation_metadata,
+            )
+        elif active_mode == "Query":
+            render_dataset_query()
+        if result is not None:
+            result_source = result.get("source_name", selected_edit_dataset)
+            _render_edit_result_save(result, result_source)
+else:
+    st.info("Import a dataset before mapping or editing it.")
+
+if not (edit_options and read_only_default) and st.button("← Back to Manage Library", key="edit_datasets_back_to_library"):
+    st.switch_page("pages/3_Database_Handling.py")

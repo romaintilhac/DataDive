@@ -1,19 +1,18 @@
 import streamlit as st
 
-st.set_page_config(page_title="DataDive", page_icon="🧪", layout="wide")
+st.set_page_config(page_title="DataDive", page_icon="📚", layout="wide", initial_sidebar_state="collapsed")
 
 navigation = st.navigation(
     {
         "Home": [st.Page("pages/0_Home.py", title="Home", icon="🏠", default=True)],
-        "Import": [
-            st.Page("pages/1_Data_Import.py", title="1. File upload", icon="📁"),
-            st.Page("pages/2_Online_Search.py", title="2. Online search · under development", icon="🌐"),
-            st.Page("pages/3_Database_Handling.py", title="3. Manage library", icon="🧪"),
-        ],
-        "Process": [
-            st.Page("pages/4_Data_Mapping.py", title="4. Data mapping", icon="🧭"),
-            st.Page("pages/5_Data_Processing_and_Validation.py", title="5. Data processing", icon="⚙️"),
-            st.Page("pages/6_Data_Query.py", title="6. Data query", icon="🔎"),
+        "Manage library": [
+            st.Page("pages/3_Database_Handling.py", title="Manage library", icon="📚"),
+            st.Page("pages/4_Edit_Datasets.py", title="Edit datasets", icon="✏️"),
+            st.Page("pages/1_Data_Import.py", title="File upload", icon="📁"),
+            st.Page("pages/2_Online_Search.py", title="Online search", icon="🌐"),
+            st.Page("pages/4_Data_Mapping.py", title="Data mapping", icon="🧭"),
+            st.Page("pages/5_Data_Processing_and_Validation.py", title="Data processing", icon="⚙️"),
+            st.Page("pages/6_Data_Query.py", title="Data query", icon="🔎"),
         ],
         "Visualize": [
             st.Page("pages/7_Visualizations.py", title="7. Plots & diagrams", icon="📊"),

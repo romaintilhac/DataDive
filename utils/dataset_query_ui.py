@@ -6,7 +6,8 @@ import pandas as pd
 import streamlit as st
 
 from utils.data_status_ui import render_current_data_status
-from utils.dataset_registry import ensure_dataset_registry, register_dataset
+from utils.dataset_registry import dataset_display_name, ensure_dataset_registry, register_dataset
+from utils.dataset_library_ui import export_dataset_bytes
 from utils.navigation import mark_workflow_step_complete, render_section_description
 
 
@@ -38,6 +39,7 @@ def render_dataset_query():
         index=scope_options.index(default_scope),
         key="dataset_query_scope",
         help="Choose one dataset, or All datasets to query across the full dataset library.",
+        format_func=lambda name: dataset_display_name(name, library) if name in library else name,
     )
 
     if scope == "All datasets":
@@ -49,14 +51,14 @@ def render_dataset_query():
             for column in library[name].get("metadata_columns", [])
         }
         for name in dataset_names:
-            frame = library[name]["data"].copy()
+            frame = library[name]["data"].copy().reset_index(drop=True)
             frame["Dataset_Name"] = name
             frames.append(frame)
         source_df = pd.concat(frames, ignore_index=True, sort=False)
     else:
         query_dataset_names = [scope]
         query_metadata_columns = set(library[scope].get("metadata_columns", []))
-        source_df = library[scope]["data"].copy()
+        source_df = library[scope]["data"].copy().reset_index(drop=True)
         source_df["Dataset_Name"] = scope
 
     st.write(f"**Query source:** {scope} · {len(source_df):,} rows · {len(source_df.columns):,} fields")
@@ -233,29 +235,95 @@ def render_dataset_query():
         st.dataframe(filtered_df.head(30), use_container_width=True, hide_index=True)
 
     query_name_key = f"query_result_name_{hashlib.sha1(scope.encode('utf-8')).hexdigest()[:10]}"
-    st.markdown("**Save query result**")
-    query_name = st.text_input("Name this query subdataset", value=f"{scope} — query result", key=query_name_key)
-    download_col, save_col = st.columns(2)
-    with download_col:
-        st.download_button(
-            "Download query result",
-            filtered_df.to_csv(index=False).encode("utf-8"),
-            "dataset_query.csv",
-            "text/csv",
-            key="download_dataset_query",
-            use_container_width=True,
-        )
+    query_action_token = hashlib.sha1(
+        (scope + filtered_df.to_csv(index=False)).encode("utf-8")
+    ).hexdigest()[:10]
+    st.markdown("**Actions**")
+    delete_col, duplicate_col, save_col = st.columns(3)
+    with delete_col:
+        with st.container(border=True):
+            st.markdown("**Delete matching rows**")
+            if scope == "All datasets":
+                st.caption("Choose one dataset above to delete rows from it.")
+            elif not active_rules:
+                st.caption("Add at least one filter to select rows for deletion.")
+            elif len(filtered_df) == len(source_df):
+                st.caption("Narrow the filters so they select fewer than all source rows.")
+            else:
+                st.caption(f"Remove the {len(filtered_df):,} matching row(s) from **{scope}**.")
+                confirm_delete = st.checkbox(
+                    "I understand this changes the source dataset",
+                    key=f"query_confirm_delete_{query_action_token}",
+                    disabled=filtered_df.empty,
+                )
+                if st.button(
+                    "Delete matching rows", key=f"query_delete_rows_{query_action_token}",
+                    type="secondary", use_container_width=True,
+                    disabled=(scope == "All datasets" or not active_rules or filtered_df.empty
+                              or len(filtered_df) == len(source_df) or not confirm_delete),
+                ):
+                    original = library[scope]["data"].copy().reset_index(drop=True)
+                    remaining = original.drop(index=filtered_df.index).reset_index(drop=True)
+                    library[scope]["data"] = remaining
+                    st.session_state.pop("analysis_data", None)
+                    st.session_state.pop("processed_data", None)
+                    st.session_state.pop("_query_result_cache", None)
+                    st.session_state.pop("_query_scope_cache", None)
+                    mark_workflow_step_complete(6)
+                    st.success(f"Deleted {len(filtered_df):,} matching row(s) from **{scope}**.")
+                    st.rerun()
+    with duplicate_col:
+        with st.container(border=True):
+            st.markdown("**Duplicate source dataset**")
+            if scope == "All datasets":
+                st.caption("Choose one dataset above to duplicate it.")
+            else:
+                st.caption("Create a full copy of the selected source dataset.")
+                duplicate_name = st.text_input(
+                    "Copy name", value=f"{scope} (copy)", key=f"query_duplicate_name_{query_name_key}",
+                    label_visibility="collapsed", placeholder="Name the copy",
+                )
+                if st.button(
+                    "Duplicate dataset", key=f"query_duplicate_{query_name_key}",
+                    type="secondary", use_container_width=True,
+                    disabled=scope == "All datasets" or not duplicate_name.strip(),
+                ):
+                    saved_name = register_dataset(
+                        library[scope]["data"].copy(), duplicate_name,
+                        f"Duplicate of {scope}",
+                        metadata_columns=list(library[scope].get("metadata_columns", [])),
+                    )
+                    mark_workflow_step_complete(6)
+                    st.success(f"Created **{saved_name}** as a copy of **{scope}**.")
+                    st.rerun()
     with save_col:
-        if st.button(
-            "Save query result as a dataset", type="primary",
-            key="save_query_result_dataset", use_container_width=True,
-            disabled=not query_name.strip(),
-        ):
-            saved_name = register_dataset(
-                filtered_df.copy(),
-                query_name,
-                f"Query result from {scope}",
-                metadata_columns=list(query_metadata_columns | {"Dataset_Name"}),
+        with st.container(border=True):
+            st.markdown("**Save matching rows as new**")
+            st.caption("Keep this filtered subset as a separate dataset.")
+            query_name = st.text_input(
+                "New dataset name", value=f"{scope} — query result", key=query_name_key,
+                label_visibility="collapsed",
             )
-            mark_workflow_step_complete(6)
-            st.success(f"Saved **{saved_name}** with {len(filtered_df):,} rows. It is now available in the shared dataset library.")
+            if st.button(
+                "Save as new dataset", type="primary",
+                key=f"save_query_result_dataset_{query_name_key}", use_container_width=True,
+                disabled=not query_name.strip(),
+            ):
+                saved_name = register_dataset(
+                    filtered_df.copy(), query_name,
+                    f"Query result from {scope}",
+                    metadata_columns=list(query_metadata_columns | {"Dataset_Name"}),
+                )
+                mark_workflow_step_complete(6)
+                st.success(f"Saved **{saved_name}** with {len(filtered_df):,} rows. It is now available in the shared dataset library.")
+                st.rerun()
+            export_format = st.selectbox(
+                "Export format", ["CSV", "Excel"], key=f"query_export_format_{query_name_key}"
+            )
+            export_data, export_ext, export_mime = export_dataset_bytes(filtered_df, export_format)
+            st.download_button(
+                "Download query result", export_data,
+                f"query_result.{export_ext}", export_mime,
+                key=f"download_dataset_query_{query_name_key}",
+                use_container_width=True,
+            )
