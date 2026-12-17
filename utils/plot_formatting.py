@@ -11,6 +11,20 @@ def oxide_to_subscript(formula: str) -> str:
     subscript_map = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
     return formula.translate(subscript_map)
 
+
+def format_oxide_formula(label: str) -> str:
+    """Use subscript digits for recognized major-element oxide column names."""
+    if not isinstance(label, str):
+        return label
+    return oxide_to_subscript(label) if label in ME_ORDER and any(char.isdigit() for char in label) else label
+
+
+def format_oxide_plot_label(label: str) -> str:
+    """Format oxide digits with HTML subscripts for Plotly's SVG text renderer."""
+    if not isinstance(label, str) or label not in ME_ORDER or not any(char.isdigit() for char in label):
+        return label
+    return re.sub(r"(\d+)", r"<sub>\1</sub>", label)
+
 def format_subscripts(label):
     """Insert LaTeX-style subscripts for numbers"""
     def repl(match):

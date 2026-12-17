@@ -10,6 +10,19 @@ import seaborn as sns
 from utils.constants import CHONDRITE_VALUES, PRIMITIVE_MANTLE_VALUES
 from utils.plot_styles import add_separate_encoding_legends
 
+
+def _categorical_encoding_frame(frame, color_col=None, style_col=None, *, protected=()):
+    """Keep numeric-coded metadata discrete when it controls color or marker shape."""
+    result = frame.copy()
+    protected = set(protected)
+    for column in (color_col, style_col):
+        if column and column in result.columns and column not in protected:
+            result[column] = result[column].map(
+                lambda value: str(value) if pd.notna(value) else None
+            )
+    return result
+
+
 class GeochemicalPlotter:
     """Class for creating geochemical visualizations"""
     
@@ -34,9 +47,11 @@ class GeochemicalPlotter:
                            y_label: str = None,
                            color_sequence: List[str] = None) -> go.Figure:
         """Create scatter plot with customizable options"""
-        
+        plot_data = _categorical_encoding_frame(
+            df, color_col, style_col, protected={x_col, y_col, size_col},
+        )
         fig = px.scatter(
-            df, 
+            plot_data,
             x=x_col, 
             y=y_col, 
             color=color_col,
@@ -79,8 +94,11 @@ class GeochemicalPlotter:
             st.error(f"Required columns not found: SiO2 or {element}")
             return go.Figure()
         
+        plot_data = _categorical_encoding_frame(
+            df, color_col, style_col, protected={"SiO2", element},
+        )
         fig = px.scatter(
-            df,
+            plot_data,
             x='SiO2',
             y=element,
             color=color_col,
@@ -378,8 +396,11 @@ class GeochemicalPlotter:
             st.error(f"Required columns not found: {epsilon_x} or {epsilon_y}")
             return go.Figure()
         
+        plot_data = _categorical_encoding_frame(
+            df, color_col, style_col, protected={epsilon_x, epsilon_y},
+        )
         fig = px.scatter(
-            df,
+            plot_data,
             x=epsilon_x,
             y=epsilon_y,
             color=color_col,
@@ -423,7 +444,9 @@ class GeochemicalPlotter:
                 st.error("Required columns not found for TAS diagram: SiO2, Na2O, K2O")
                 return go.Figure()
             
-            df_plot = df.copy()
+            df_plot = _categorical_encoding_frame(
+                df, color_col, style_col, protected={"SiO2", "Na2O", "K2O", "Total_Alkali"},
+            )
             df_plot['Total_Alkali'] = df_plot['Na2O'] + df_plot['K2O']
             fig = px.scatter(
                 df_plot,

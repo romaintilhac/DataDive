@@ -15,6 +15,8 @@ from utils.dataset_registry import (
     register_dataset,
     replace_dataset,
 )
+from utils.relational_database import levels as relational_levels
+from utils.relational_database import update_data_row, update_entity
 from utils.data_status_ui import render_current_data_status
 from utils.edit_calculation_ui import render_edit_calculations
 
@@ -97,6 +99,113 @@ def _render_edit_result_save(result, source_name):
                 st.success(f"Saved **{saved_name}** · {len(result_frame):,} rows × {len(result_frame.columns):,} columns.")
                 st.rerun()
 
+
+def _parse_relational_editor_value(value, series):
+    value = value.strip()
+    if not value:
+        return None
+    if pd.api.types.is_bool_dtype(series.dtype):
+        if value.casefold() in {"true", "1", "yes"}:
+            return True
+        if value.casefold() in {"false", "0", "no"}:
+            return False
+        raise ValueError("Enter true or false for this field.")
+    if pd.api.types.is_integer_dtype(series.dtype):
+        return int(value)
+    if pd.api.types.is_float_dtype(series.dtype):
+        return float(value)
+    return value
+
+
+def _render_individual_relational_record_editor(dataset_name, context):
+    item = ensure_dataset_registry().get(dataset_name, {})
+    frame = item.get("data", pd.DataFrame()).copy()
+    database_path = context.get("database_path", "")
+    if frame.empty or "id" not in frame or not database_path:
+        st.info("This relational record selection is no longer available. Open it again from the GeoPackage browser.")
+        return
+
+    allowed_ids = set(context.get("record_ids", []))
+    records = frame[frame["id"].isin(allowed_ids)]
+    if records.empty:
+        st.info("No selected records are available in this dataset.")
+        return
+
+    def _record_label(record_id):
+        row = records.loc[records["id"] == record_id].iloc[0]
+        if "display_name" in row.index and pd.notna(row["display_name"]):
+            return f"{row['display_name']} · record {record_id}"
+        return f"Record {record_id}"
+
+    selected_id = st.selectbox(
+        "Record to edit", records["id"].astype(int).tolist(),
+        format_func=_record_label,
+        key=f"relational_individual_record_{hash(dataset_name)}",
+    )
+    row = records.loc[records["id"].astype(int) == int(selected_id)].iloc[0]
+    record_type = context.get("record_type")
+    if record_type == "entity":
+        editable_columns = [column for column in frame.columns if column.startswith("Attributes · ")]
+    else:
+        editable_columns = [column for column in frame.columns if column.startswith("Data · ")]
+    if record_type == "entity" and "display_name" in frame.columns:
+        editable_columns.insert(0, "display_name")
+    if not editable_columns:
+        st.info("This record has no editable values.")
+        return
+
+    st.caption("Save each record directly to the open GeoPackage. Internal IDs and parent links stay protected; the DataDive dataset copy is refreshed after saving.")
+    with st.form(f"relational_record_form_{hash(dataset_name)}_{selected_id}"):
+        if record_type == "entity":
+            st.markdown("**Record name and attributes**")
+        else:
+            st.markdown("**Measurement values**")
+        entered = {}
+        for column in editable_columns:
+            value = row[column]
+            entered[column] = st.text_input(
+                column,
+                value="" if pd.isna(value) else str(value),
+                key=f"relational_record_value_{hash(dataset_name)}_{selected_id}_{column}",
+            )
+        submitted = st.form_submit_button("Save record to GeoPackage", type="primary", use_container_width=True)
+
+    if submitted:
+        try:
+            values = {
+                column: _parse_relational_editor_value(value, frame[column])
+                for column, value in entered.items() if column != "display_name"
+            }
+            if record_type == "entity":
+                level = next(
+                    level for level in relational_levels(database_path)
+                    if level["id"] == context.get("level_id")
+                )
+                display_name = entered.get("display_name", str(row.get("display_name", "")))
+                parent_id = row.get("parent_id")
+                if pd.isna(parent_id):
+                    parent_id = None
+                else:
+                    parent_id = int(parent_id)
+                update_entity(database_path, level, int(selected_id), display_name, values, parent_id=parent_id)
+            elif record_type == "data":
+                update_data_row(database_path, int(selected_id), values)
+            else:
+                raise ValueError("Unknown relational record type.")
+
+            updated = frame.copy()
+            row_index = updated.index[updated["id"].astype(int) == int(selected_id)][0]
+            for column, value in entered.items():
+                if column == "display_name":
+                    updated.at[row_index, column] = value.strip()
+                else:
+                    updated.at[row_index, column] = values[column]
+            replace_dataset(dataset_name, updated, metadata_columns=item.get("metadata_columns", []))
+            st.success("Record saved to the GeoPackage and the DataDive dataset.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Could not save this record: {exc}")
+
 st.title("✏️ Edit datasets")
 render_page_intro("Choose a dataset to map columns, edit values, clean data, calculate variables, or query rows. Save results as a new dataset or replace the source.")
 
@@ -128,7 +237,7 @@ if edit_options:
         add_col, back_col = st.columns(2)
         with add_col:
             with st.container(key="edit-add-dataset"):
-                if st.button("📁 Add dataset", key="edit_add_dataset_from_read_only", type="primary", use_container_width=True):
+                if st.button("＋ Add dataset / GeoPackage", key="edit_add_dataset_from_read_only", type="primary", use_container_width=True):
                     st.session_state.manage_open_section = "import"
                     st.session_state.library_persistence_mode = None
                     st.switch_page("pages/3_Database_Handling.py")
@@ -139,10 +248,10 @@ if edit_options:
     else:
         mode_options = [
             ("Map", "🧭 Map columns"),
+            ("Query", "🔎 Filter rows"),
             ("Edit", "✏️ Edit values"),
             ("Clean", "🧹 Clean data"),
             ("Calculate", "📊 Calculate"),
-            ("Query", "🔎 Query rows"),
         ]
         active_mode = st.session_state.setdefault("manage_edit_mode", "Map")
         mode_columns = st.columns(len(mode_options))
@@ -161,7 +270,20 @@ if edit_options:
             st.subheader("🧭 Map columns")
             result = render_dataset_import_mapping(selected_edit_dataset, show_title=False, defer_save=True)
         elif active_mode == "Edit":
-            result = render_dataset_editor(selected_edit_dataset, defer_save=True)
+            relational_context = st.session_state.get("relational_edit_context", {})
+            if relational_context.get("dataset_name") == selected_edit_dataset:
+                edit_view = st.radio(
+                    "Edit values as",
+                    ["Spreadsheet", "One record at a time"],
+                    horizontal=True,
+                    key=f"relational_edit_view_{hashlib.sha1(selected_edit_dataset.encode()).hexdigest()[:10]}",
+                )
+                if edit_view == "One record at a time":
+                    _render_individual_relational_record_editor(selected_edit_dataset, relational_context)
+                else:
+                    result = render_dataset_editor(selected_edit_dataset, defer_save=True)
+            else:
+                result = render_dataset_editor(selected_edit_dataset, defer_save=True)
         elif active_mode == "Clean":
             item = edit_library.get(selected_edit_dataset)
             if selected_edit_dataset == "Current upload":

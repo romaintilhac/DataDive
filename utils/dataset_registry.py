@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import zipfile
+from datetime import datetime, timezone
 
 import pandas as pd
 import streamlit as st
@@ -14,10 +15,9 @@ from .deployment import is_ephemeral_hosted_mode
 
 
 LIBRARY_FORMAT_VERSION = 1
-SHIPPED_M3G_DATASET_NAME = "M3G Shipped Reference"
-SHIPPED_M3G_DATASET_SOURCE = "Bundled M3G shipped reference database"
-PYROLITE_REFERENCE_DATASET_NAME = "Pyrolite Reference Compositions"
+PYROLITE_REFERENCE_DATASET_NAME = "Pyrolite Compositions"
 PYROLITE_REFERENCE_DATASET_SOURCE = "Bundled Pyrolite reference compositions"
+_LEGACY_PYROLITE_REFERENCE_DATASET_NAME = "Pyrolite Reference Compositions"
 
 
 def local_dataset_library_path() -> Path:
@@ -34,6 +34,7 @@ def serialize_dataset_library(library: dict | None = None) -> bytes:
         "library_name": st.session_state.get("dataset_library_name", "My DataDive library"),
         "removed_default_datasets": st.session_state.get("removed_default_datasets", []),
         "datasets": [],
+        "relational_databases": [],
     }
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for index, (name, item) in enumerate(library.items()):
@@ -49,12 +50,24 @@ def serialize_dataset_library(library: dict | None = None) -> bytes:
                 "source": item.get("source", ""),
                 "filename": item.get("filename", ""),
                 "metadata_columns": item.get("metadata_columns", []),
+                "lineage": item.get("lineage", []),
+            })
+        for index, (name, item) in enumerate(st.session_state.get("relational_database_library", {}).items()):
+            content = item.get("content")
+            if not isinstance(content, bytes):
+                continue
+            data_path = f"relational_databases/{index:04d}.gpkg"
+            archive.writestr(data_path, content)
+            manifest["relational_databases"].append({
+                "name": name,
+                "data_path": data_path,
+                "filename": item.get("filename", f"{name}.gpkg"),
             })
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
     return output.getvalue()
 
 
-def _read_dataset_library(path: Path | bytes) -> tuple[dict, str, list[str]]:
+def _read_dataset_library(path: Path | bytes) -> tuple[dict, str, list[str], dict]:
     """Read a saved library archive without loading executable objects."""
     datasets = {}
     source = BytesIO(path) if isinstance(path, bytes) else path
@@ -80,22 +93,32 @@ def _read_dataset_library(path: Path | bytes) -> tuple[dict, str, list[str]]:
                     column for column in item.get("metadata_columns", [])
                     if column in data.columns
                 ],
+                "lineage": item.get("lineage", []) if isinstance(item.get("lineage", []), list) else [],
             }
+        relational_databases = {
+            item["name"]: {
+                "content": archive.read(item["data_path"]),
+                "filename": item.get("filename", f"{item['name']}.gpkg"),
+            }
+            for item in manifest.get("relational_databases", [])
+        }
     removed_defaults = manifest.get("removed_default_datasets", [])
     return (
         datasets,
         str(manifest.get("library_name") or "My DataDive library"),
         [name for name in removed_defaults if isinstance(name, str)],
+        relational_databases,
     )
 
 
 def load_dataset_library_archive(archive_bytes: bytes, *, merge: bool = False) -> tuple[int, str]:
     """Load a portable library into the current session, replacing or merging."""
-    imported, imported_name, removed_defaults = _read_dataset_library(archive_bytes)
-    if not imported:
+    imported, imported_name, removed_defaults, imported_relational = _read_dataset_library(archive_bytes)
+    if not imported and not imported_relational:
         raise ValueError("The selected archive contains no datasets.")
 
     library = ensure_dataset_registry()
+    relational_library = st.session_state.setdefault("relational_database_library", {})
     if merge:
         for name, item in imported.items():
             target_name = name
@@ -104,11 +127,20 @@ def load_dataset_library_archive(archive_bytes: bytes, *, merge: bool = False) -
                 target_name = f"{name} ({suffix})"
                 suffix += 1
             library[target_name] = item
+        for name, item in imported_relational.items():
+            target_name = name
+            suffix = 2
+            while target_name in relational_library:
+                target_name = f"{name} ({suffix})"
+                suffix += 1
+            relational_library[target_name] = item
         current_removed = st.session_state.setdefault("removed_default_datasets", [])
         st.session_state["removed_default_datasets"] = list(dict.fromkeys(current_removed + removed_defaults))
     else:
         library.clear()
         library.update(imported)
+        relational_library.clear()
+        relational_library.update(imported_relational)
         st.session_state["removed_default_datasets"] = removed_defaults
         st.session_state["_pending_dataset_library_name"] = imported_name
 
@@ -123,24 +155,20 @@ def load_dataset_library_archive(archive_bytes: bytes, *, merge: bool = False) -
     else:
         st.session_state["main_dataset_name"] = None
         st.session_state["main_data"] = None
-    return len(imported), imported_name
+    return len(imported) + len(imported_relational), imported_name
 
 
-def _shipped_m3g_dataset() -> tuple[pd.DataFrame, list[str]]:
-    """Load the packaged M3G reference table as an analysis-ready dataset."""
-    from importlib import resources
-    from m3g import CompositionDatabase
-
-    data_dir = Path(str(resources.files("m3g").joinpath("data")))
-    database = CompositionDatabase(
-        data_dir / "reference_compositions.csv",
-        data_dir / "variable_definitions.csv",
-    )
-    data = database.df.rename(columns={"name": "Sample"}).copy()
-    metadata = ["Sample", "type", "reference"] + [
-        column for column in database.metadata_columns if column in data.columns
-    ]
-    return data, list(dict.fromkeys(column for column in metadata if column in data.columns))
+def add_relational_database(name: str, content: bytes, filename: str = "") -> str:
+    """Store a portable relational GeoPackage as a library item."""
+    library = st.session_state.setdefault("relational_database_library", {})
+    base = re.sub(r"\s+", " ", (name or "Relational database").strip()) or "Relational database"
+    actual = base
+    suffix = 2
+    while actual in library:
+        actual = f"{base} ({suffix})"
+        suffix += 1
+    library[actual] = {"content": bytes(content), "filename": filename or f"{actual}.gpkg"}
+    return actual
 
 
 def _shipped_pyrolite_dataset() -> tuple[pd.DataFrame, list[str]]:
@@ -169,6 +197,7 @@ def reset_dataset_library_locally() -> None:
     if not is_ephemeral_hosted_mode() and path.exists():
         path.unlink()
     st.session_state["dataset_library"] = {}
+    st.session_state["relational_database_library"] = {}
     for key in (
         "main_dataset_name", "main_data", "processed_data", "analysis_data",
         "dataset_query_scope", "query_dataset_names", "_query_result_cache",
@@ -228,10 +257,11 @@ def ensure_dataset_registry() -> dict:
         saved_path = local_dataset_library_path()
         if not is_ephemeral_hosted_mode() and not library and saved_path.is_file():
             try:
-                saved_library, saved_name, removed_defaults = _read_dataset_library(saved_path)
+                saved_library, saved_name, removed_defaults, saved_relational = _read_dataset_library(saved_path)
                 library.update(saved_library)
                 st.session_state["dataset_library_name"] = saved_name
                 st.session_state["removed_default_datasets"] = removed_defaults
+                st.session_state.setdefault("relational_database_library", {}).update(saved_relational)
             except Exception as exc:
                 st.session_state["dataset_library_load_error"] = str(exc)
     st.session_state.setdefault("dataset_library_name", "My DataDive library")
@@ -253,11 +283,24 @@ def ensure_dataset_registry() -> dict:
             else:
                 item["metadata_columns"] = [column for column in metadata if column in data.columns]
 
-    # Remove the old bundled M3G library entry from current sessions and saved
-    # libraries. The M3G backend remains available for M3G-specific workflows.
-    old_m3g_default = library.get(SHIPPED_M3G_DATASET_NAME)
-    if is_default_dataset(old_m3g_default) and old_m3g_default.get("source") == SHIPPED_M3G_DATASET_SOURCE:
-        library.pop(SHIPPED_M3G_DATASET_NAME, None)
+    # Keep libraries created before the Pyrolite dataset rename intact and
+    # avoid seeding a second copy under the new display name.
+    legacy_pyrolite = library.get(_LEGACY_PYROLITE_REFERENCE_DATASET_NAME)
+    if isinstance(legacy_pyrolite, dict) and legacy_pyrolite.get("source") == PYROLITE_REFERENCE_DATASET_SOURCE:
+        if PYROLITE_REFERENCE_DATASET_NAME not in library:
+            library[PYROLITE_REFERENCE_DATASET_NAME] = legacy_pyrolite
+        library.pop(_LEGACY_PYROLITE_REFERENCE_DATASET_NAME, None)
+        for key in ("main_dataset_name", "main_dataset_selector", "edit_workspace_dataset", "dataset_query_scope"):
+            if st.session_state.get(key) == _LEGACY_PYROLITE_REFERENCE_DATASET_NAME:
+                st.session_state[key] = PYROLITE_REFERENCE_DATASET_NAME
+        st.session_state["comparison_dataset_names"] = [
+            PYROLITE_REFERENCE_DATASET_NAME if name == _LEGACY_PYROLITE_REFERENCE_DATASET_NAME else name
+            for name in st.session_state.get("comparison_dataset_names", [])
+        ]
+    st.session_state["removed_default_datasets"] = [
+        PYROLITE_REFERENCE_DATASET_NAME if name == _LEGACY_PYROLITE_REFERENCE_DATASET_NAME else name
+        for name in st.session_state.get("removed_default_datasets", [])
+    ]
 
     if not st.session_state.get("_pyrolite_reference_seed_attempted"):
         st.session_state["_pyrolite_reference_seed_attempted"] = True
@@ -289,8 +332,6 @@ def ensure_dataset_registry() -> dict:
         st.session_state["main_dataset_selector"] = main_name
         if st.session_state.get("dataset_query_scope") not in library:
             st.session_state["dataset_query_scope"] = main_name
-        if st.session_state.get("edit_workspace_dataset") == SHIPPED_M3G_DATASET_NAME:
-            st.session_state["edit_workspace_dataset"] = main_name
         st.session_state.pop("processed_data", None)
         st.session_state.pop("analysis_data", None)
         st.session_state.pop("_query_result_cache", None)
@@ -315,7 +356,6 @@ def ensure_dataset_registry() -> dict:
 def is_default_dataset(item: dict | None) -> bool:
     """Whether an entry is a bundled reference dataset that must stay read-only."""
     return isinstance(item, dict) and item.get("source") in {
-        SHIPPED_M3G_DATASET_SOURCE,
         PYROLITE_REFERENCE_DATASET_SOURCE,
     }
 
@@ -345,11 +385,14 @@ def register_dataset(
         "data": data.copy(),
         "filename": filename,
         "metadata_columns": [column for column in metadata if column in data.columns],
+        "lineage": [{
+            "time_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "action": "Dataset added to the library",
+            "details": filename or "Created in DataDive",
+        }],
     }
-    active_entry = library.get(st.session_state.get("main_dataset_name"), {})
     if (
         not st.session_state.get("main_dataset_name")
-        or active_entry.get("source") == SHIPPED_M3G_DATASET_SOURCE
     ):
         # Activate before changing main_dataset_name. activate_main_dataset calls
         # ensure_dataset_registry(), which first syncs the *previous* active frame.
@@ -370,11 +413,20 @@ def replace_dataset(
     previous = library[name]
     if is_default_dataset(previous):
         raise ValueError("Bundled default datasets are read-only. Duplicate the dataset before replacing it.")
+    st.session_state.pop("quality_review_result", None)
     metadata = previous.get("metadata_columns", []) if metadata_columns is None else metadata_columns
     library[name] = {
         **previous,
         "data": data.copy(),
         "metadata_columns": [column for column in metadata if column in data.columns],
+        "lineage": [
+            *(previous.get("lineage", []) if isinstance(previous.get("lineage", []), list) else []),
+            {
+                "time_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "action": "Dataset values replaced",
+                "details": f"{len(data):,} rows × {len(data.columns):,} columns",
+            },
+        ],
     }
     st.session_state.pop("analysis_data", None)
     st.session_state.pop("_query_result_cache", None)
@@ -458,7 +510,7 @@ def remove_dataset(name: str) -> None:
     item = library.get(name, {})
     if is_default_dataset(item):
         raise ValueError("Bundled default datasets are read-only and cannot be deleted. Duplicate one to create a removable copy.")
-    if item.get("source") in {SHIPPED_M3G_DATASET_SOURCE, PYROLITE_REFERENCE_DATASET_SOURCE}:
+    if item.get("source") == PYROLITE_REFERENCE_DATASET_SOURCE:
         removed_defaults = st.session_state.setdefault("removed_default_datasets", [])
         if name not in removed_defaults:
             removed_defaults.append(name)

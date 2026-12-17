@@ -15,8 +15,9 @@ from utils.dataset_registry import (
 )
 from utils.data_status_ui import render_current_data_status
 from utils.dataset_library_ui import render_dataset_library
-from utils.navigation import mark_workflow_step_complete, render_page_intro, render_section_description, render_sidebar_navigation, render_workflow_continue
+from utils.navigation import render_page_intro, render_section_description, render_sidebar_navigation
 from utils.pyrolite_integration import PyroliteAnalyzer
+from utils.quality_checks import build_quality_flags
 
 
 render_sidebar_navigation()
@@ -54,6 +55,7 @@ def save_working_result(result: pd.DataFrame, message: str):
     st.session_state.processed_data = result
     st.session_state.processing_source_name = selected_name
     st.session_state.analysis_data = None
+    st.session_state.pop("quality_review_result", None)
     st.success(message)
 
 
@@ -63,7 +65,6 @@ if not dataset_names:
     st.warning("No datasets are in the library yet. Add one on **1. File upload** or **3. Manage library**.")
     if st.button("Open File upload", type="primary"):
         st.switch_page("pages/1_Data_Import.py")
-    render_workflow_continue(5, completed=False)
     st.stop()
 
 if st.session_state.get("processing_dataset_selector") not in dataset_names:
@@ -76,7 +77,6 @@ source_dataset = ensure_dataset_registry().get(selected_name, {})
 main_df = source_dataset.get("data")
 if main_df is None:
     st.error(f"The library entry **{selected_name}** has no data table.")
-    render_workflow_continue(5, completed=False)
     st.stop()
 
 if (
@@ -91,6 +91,73 @@ else:
 calculator = st.session_state.setdefault("calculator", GeochemicalCalculator())
 data_processor = st.session_state.setdefault("data_processor", DataProcessor())
 pyrolite_analyzer = st.session_state.setdefault("pyrolite_analyzer", PyroliteAnalyzer())
+
+with st.expander("Optional data quality review · flags only", expanded=False):
+    st.markdown(
+        "Inspired by **GeoChem Studio**’s geochemical QA/QC tools and laboratory checks "
+        "([source](https://www.spatialtechsolutions.com/products/geochem-scientist/)). "
+        "Choose checks that suit this dataset. DataDive only reports flags here; it does not "
+        "change, remove, or correct any values."
+    )
+    numeric_fields = df.select_dtypes(include="number").columns.tolist()
+    all_fields = [str(column) for column in df.columns]
+    total_fields = st.multiselect(
+        "Fields to sum for a configurable total check", numeric_fields, default=[],
+        help="Select only analytes that belong in the total. The range is user supplied and is not a universal acceptance threshold.",
+    )
+    total_bounds = None
+    if total_fields:
+        low_col, high_col = st.columns(2)
+        with low_col:
+            total_low = st.number_input("Flag totals below", value=90.0, key="qc_total_low")
+        with high_col:
+            total_high = st.number_input("or above", value=110.0, key="qc_total_high")
+        if total_low < total_high:
+            total_bounds = (total_low, total_high)
+        else:
+            st.warning("The lower bound must be smaller than the upper bound.")
+    negative_fields = st.multiselect(
+        "Fields where negative values should be reviewed", numeric_fields, default=[],
+        help="Negative values may be valid for some derived variables; choose fields deliberately.",
+    )
+    identifier_options = ["None"] + [column for column in source_dataset.get("metadata_columns", []) if column in df.columns]
+    duplicate_id = st.selectbox("Repeated identifier check", identifier_options, key="qc_duplicate_id")
+    unit_options = ["None"] + all_fields
+    units_field = st.selectbox("Missing unit-label check", unit_options, key="qc_units_field")
+    detection_text = st.text_input(
+        "Detection-limit tokens to flag (comma separated)", value="<",
+        help="Flags cells containing any listed text, for example values reported as <0.1. No substitution is made.",
+    )
+    if st.button("Run selected checks", key="run_quality_review"):
+        tokens = [token.strip() for token in detection_text.split(",") if token.strip()]
+        flags = build_quality_flags(
+            df,
+            total_columns=total_fields,
+            total_bounds=total_bounds,
+            negative_columns=negative_fields,
+            duplicate_column=None if duplicate_id == "None" else duplicate_id,
+            unit_column=None if units_field == "None" else units_field,
+            detection_tokens=tokens,
+        )
+        st.session_state["quality_review_result"] = {
+            "dataset": selected_name,
+            "flags": flags,
+            "row_count": len(df),
+        }
+    report = st.session_state.get("quality_review_result")
+    if report and report.get("dataset") == selected_name and report.get("row_count") == len(df):
+        flags = report["flags"]
+        if flags.empty:
+            st.success("No selected checks produced flags. This does not certify the dataset as error-free.")
+        else:
+            st.warning(f"{len(flags):,} review flag(s) across {flags['Row'].nunique():,} row(s). Original data is unchanged.")
+            st.dataframe(flags, use_container_width=True, hide_index=True)
+            st.download_button(
+                "Download flags as CSV", flags.to_csv(index=False).encode("utf-8"),
+                file_name="datadive_quality_flags.csv", mime="text/csv", key="download_qc_flags",
+            )
+    elif report and report.get("dataset") == selected_name:
+        st.info("The working data row count changed after this report. Run the selected checks again to refresh the flags.")
 
 st.header("Clean working result")
 render_section_description("Cleaning affects the current working result. Save it as a new library dataset or replace the source below when ready.")
@@ -478,7 +545,6 @@ if has_working_result:
                 replace_dataset(selected_name, processed_df, metadata_columns=metadata_columns)
                 st.session_state.processed_data = processed_df.copy()
                 st.success(f"Replaced **{selected_name}** in the dataset library.")
-            mark_workflow_step_complete(5)
 
     with download_col:
         csv = data_processor.export_data(processed_df, "processed_data.csv", "csv")
@@ -491,4 +557,3 @@ else:
     st.info("Run a calculation to create a working result. The selected library dataset remains unchanged until you save or replace it.")
 
 render_dataset_library()
-render_workflow_continue(5, completed=5 in st.session_state.get("workflow_completed_steps", []))

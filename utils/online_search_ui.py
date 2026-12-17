@@ -4,7 +4,7 @@ import hashlib
 import pandas as pd
 import streamlit as st
 
-from utils.navigation import mark_workflow_step_complete, render_page_intro, render_section_description
+from utils.navigation import render_page_intro, render_section_description
 from utils.georoc_connector import DEFAULT_GEOROC_API, GeoRocAPIError, fetch_measurements, search_samples
 from utils.dataset_import_ui import render_raw_dataset_save, prepare_imported_dataframe
 
@@ -128,6 +128,3 @@ def render_online_search():
                 st.success("GEOROC results are ready to save as a named raw dataset.")
 
     render_raw_dataset_save(source_label="GEOROC 2.0 API")
-    pending_import = st.session_state.get("pending_dataset_import")
-    if isinstance(pending_import, dict) and pending_import.get("raw_dataset_saved_name") and pending_import.get("source") == "GEOROC 2.0 API":
-        mark_workflow_step_complete(2)

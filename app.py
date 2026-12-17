@@ -5,8 +5,10 @@ st.set_page_config(page_title="DataDive", page_icon="📚", layout="wide", initi
 navigation = st.navigation(
     {
         "Home": [st.Page("pages/0_Home.py", title="Home", icon="🏠", default=True)],
+        "Project": [st.Page("pages/12_Project.py", title="Project workspace", icon="📁")],
         "Manage library": [
             st.Page("pages/3_Database_Handling.py", title="Manage library", icon="📚"),
+            st.Page("pages/11_Relational_Database.py", title="GeoPackage database", icon="🗃️"),
             st.Page("pages/4_Edit_Datasets.py", title="Edit datasets", icon="✏️"),
             st.Page("pages/1_Data_Import.py", title="File upload", icon="📁"),
             st.Page("pages/2_Online_Search.py", title="Online search", icon="🌐"),
@@ -16,7 +18,7 @@ navigation = st.navigation(
         ],
         "Visualize": [
             st.Page("pages/7_Visualizations.py", title="7. Plots & diagrams", icon="📊"),
-            st.Page("pages/8_Plot_Gallery.py", title="8. Plot gallery", icon="🗂️"),
+            st.Page("pages/8_Batch_Plotting.py", title="Batch plotting", icon="🧩"),
             st.Page("pages/8_Statistical_Analysis.py", title="9. Statistical analysis", icon="📈"),
         ],
         "Documentation": [

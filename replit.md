@@ -41,7 +41,7 @@ Preferred communication style: Simple, everyday language.
 ### Modular data workflow
 - `pages/1_Data_Import.py`: import local files and save named raw datasets
 - `pages/2_Online_Search.py`: search online sources and save retrieved GEOROC results
-- `pages/3_Database_Handling.py`: maintain M3G libraries using datasets already in the shared library; no separate import control
+- `pages/3_Database_Handling.py`: manage the dataset library, combine datasets, and save or load backups
 - `pages/4_Data_Mapping.py`: select any library dataset, map/edit its columns, and save a named mapped copy
 - `pages/5_Data_Processing_and_Validation.py`: select a library dataset, validate/process it, and save a named processed copy
 - `pages/6_Data_Query.py`: query one dataset or the full library with iterative AND/OR filters and save a named subset

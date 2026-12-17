@@ -245,6 +245,11 @@ class PyroliteAnalyzer:
         # Calculate total alkalis
         df_plot = df.copy()
         df_plot['Total_Alkalis'] = df_plot['Na2O'] + df_plot['K2O']
+        for encoding_column in (color_col, style_col):
+            if encoding_column and encoding_column in df_plot and encoding_column not in {'SiO2', 'Total_Alkalis'}:
+                df_plot[encoding_column] = df_plot[encoding_column].map(
+                    lambda value: str(value) if pd.notna(value) else None
+                )
         
         # Create one point layer so color and marker encodings can be independent.
         palette = px.colors.qualitative.Set1

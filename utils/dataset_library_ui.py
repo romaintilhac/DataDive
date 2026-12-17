@@ -110,7 +110,7 @@ def render_library_persistence_controls(mode):
             load_mode = st.radio(
                 "Choose how to load it", ["Replace current library", "Combine with current library"],
                 key="load_dataset_library_mode",
-                help="Combining keeps existing datasets and renames loaded datasets when names conflict.",
+                help="Combining keeps existing items and renames loaded datasets or relational databases when names conflict.",
                 horizontal=True,
             )
             confirmed_replace = True
@@ -131,7 +131,7 @@ def render_library_persistence_controls(mode):
                             pending_archive, merge=load_mode == "Combine with current library",
                         )
                         st.session_state["_dataset_library_load_notice"] = (
-                            f"Loaded {count} datasets from **{loaded_name}** into this session. "
+                            f"Loaded {count} library items from **{loaded_name}** into this session. "
                             + ("Download a library copy to keep it." if hosted else "Save the library to keep it across future sessions.")
                         )
                         st.rerun()
@@ -141,17 +141,17 @@ def render_library_persistence_controls(mode):
                 st.caption("Choose another file above to change the selection.")
 
     if mode == "reset":
-        render_page_intro("Reset the current DataDive library.")
+        render_page_intro("Reset the current DataDive library, including relational GeoPackage databases.")
         st.warning(
-            "This clears the current session library. M3G reference libraries are not affected."
+            "This clears the current session dataset and relational database library."
             if hosted else
-            "This clears all datasets from the current session and deletes the saved local library file. M3G reference libraries are not affected."
+            "This clears all datasets and relational databases from the current session and deletes the saved local library file."
         )
         confirmed_reset = st.checkbox(
             "I understand this will clear the current DataDive library",
             key="confirm_reset_dataset_library",
         )
-        if st.button("↻ Confirm reset library", key="reset_dataset_library", type="primary", disabled=not confirmed_reset):
+        if st.button("↻ Confirm reset library", key="reset_dataset_library", type="secondary", disabled=not confirmed_reset):
             try:
                 reset_dataset_library_locally()
                 st.session_state.library_persistence_mode = None
@@ -251,18 +251,13 @@ def render_dataset_combiner():
         return
     st.divider()
     st.subheader("🔀 Combine datasets")
-    render_section_description("Map incoming columns and validate them before combining records. Save the result as a new dataset, replace an existing dataset, or update an M3G database.")
+    render_section_description("Map incoming columns and validate them before combining records. Save the result as a new dataset or replace an existing dataset.")
     output_mode = st.radio(
         "Combination result",
-        ["Save as a new dataset", "Replace selected dataset", "Update an M3G database"],
+        ["Save as a new dataset", "Replace selected dataset"],
         key="library_combine_output_mode",
         horizontal=True,
     )
-
-    if output_mode == "Update an M3G database":
-        from .composition_library_ui import render_m3g_dataset_combination
-        render_m3g_dataset_combination()
-        return
 
     target_name = None
     if output_mode == "Save as a new dataset":
@@ -416,8 +411,6 @@ def render_dataset_library(*, show_management_links=False):
         ".dataset-library-heading { font-size:1.6rem;font-weight:750;line-height:1.2;color:#123B63;margin:.25rem 0 .75rem; }"
         ".st-key-library_panel_combine_datasets button { background:#087f75;color:#fff;border-color:#087f75; }"
         ".st-key-library_panel_combine_datasets button:hover { background:#06675f;color:#fff;border-color:#06675f; }"
-        ".st-key-library_panel_delete_dataset button { color:#b42318;border-color:#e6aaa6; }"
-        ".st-key-library_panel_delete_dataset button:hover { background:#fff0ef;color:#912018;border-color:#c84238; }"
         ".st-key-open_library_save button,.st-key-open_library_load button,"
         ".st-key-open_library_reset button,.st-key-close_library_persistence button,"
         "button[kind='tertiary'],button[data-testid='stBaseButton-tertiary'] { font-weight:700 !important; }"
@@ -427,7 +420,7 @@ def render_dataset_library(*, show_management_links=False):
     )
     with st.container(key="dataset-library-panel"):
         if show_management_links:
-            heading_col, save_col, load_col, reset_col, add_col = st.columns([3.8, 1.35, 1.35, 1.45, 1.5], vertical_alignment="center")
+            heading_col, save_col, load_col, reset_col, add_col = st.columns([3.4, 1.3, 1.3, 1.4, 2.2], vertical_alignment="center")
             with heading_col:
                 st.markdown('<div class="dataset-library-heading">📚 Dataset library</div>', unsafe_allow_html=True)
                 if st.session_state.get("library_persistence_mode") in (None, "save"):
@@ -446,7 +439,7 @@ def render_dataset_library(*, show_management_links=False):
                     st.session_state.library_persistence_mode = "reset"
                     st.rerun()
             with add_col:
-                if st.button("📁 Add dataset", type="primary", key="library_panel_import_dataset", use_container_width=True):
+                if st.button("＋ Add dataset / GeoPackage", type="primary", key="library_panel_import_dataset", use_container_width=True):
                     st.session_state.manage_open_section = "import"
                     st.session_state.library_persistence_mode = None
                     st.rerun()
@@ -463,24 +456,64 @@ def render_dataset_library(*, show_management_links=False):
             )
         dataset_library = ensure_dataset_registry()
         dataset_names = list(dataset_library)
-        if not dataset_names:
-            st.info("No datasets have been imported yet. Upload a file, add records from M3G, or search an online database; each will appear here with a preview.")
+        relational_items = st.session_state.setdefault("relational_database_library", {})
+        if relational_items and not show_management_links:
+            st.markdown(f"#### Relational databases · {len(relational_items)}")
+            st.caption("GeoPackage databases can be opened or downloaded here.")
+            for database_name, database_item in relational_items.items():
+                with st.container(border=True):
+                    name_col, open_col, download_col = st.columns([3, 1, 1], vertical_alignment="center")
+                    with name_col:
+                        st.markdown(f"**{database_name}**")
+                        st.caption(database_item.get("filename", f"{database_name}.gpkg"))
+                    with open_col:
+                        if st.button(f"Open", key=f"open_relational_library_{database_name}", use_container_width=True):
+                            st.session_state.relational_library_open_content = database_item["content"]
+                            st.session_state.relational_library_open_name = database_item.get("filename", f"{database_name}.gpkg")
+                            st.switch_page("pages/11_Relational_Database.py")
+                    with download_col:
+                        st.download_button(
+                            "Download .gpkg", database_item["content"],
+                            file_name=database_item.get("filename", f"{database_name}.gpkg"),
+                            mime="application/geopackage+sqlite3",
+                            key=f"download_relational_library_{database_name}", use_container_width=True,
+                        )
+        if not dataset_names and not (show_management_links and relational_items):
+            if relational_items:
+                st.info("Your library contains relational GeoPackage databases. Open one above to browse its records or prepare data for plotting.")
+                return
+            st.info("No datasets have been imported yet. Upload a file or search an online source to add records to your library.")
             return
 
         current_main = st.session_state.get("main_dataset_name")
-        if current_main not in dataset_names:
+        if dataset_names and current_main not in dataset_names:
             current_main = dataset_names[0]
             activate_main_dataset(current_main)
         if show_management_links:
-            overview_comparisons = [
-                name for name in st.session_state.get("comparison_dataset_names", [])
-                if name in dataset_names
-            ]
-            overview_rows = [{
-                "Dataset": dataset_display_name(name, dataset_library),
-                "Records": len(dataset_library[name]["data"]),
-                "Role": "Main analysis" if name == current_main else ("Comparison" if name in overview_comparisons else "Available"),
-            } for name in dataset_names]
+            def overview_type(item):
+                source_label = f"{item.get('source', '')} {item.get('filename', '')}".casefold()
+                if "pyrolite" in source_label and "reference" in source_label:
+                    return "Built-in Pyrolite reference"
+                if "geopackage" in source_label or ".gpkg" in source_label:
+                    return "GeoPackage database"
+                return "Dataset"
+
+            overview_entries = [("dataset", name) for name in dataset_names]
+            overview_entries.extend(("geopackage", name) for name in relational_items)
+            overview_rows = []
+            for entry_type, name in overview_entries:
+                if entry_type == "dataset":
+                    overview_rows.append({
+                        "Dataset": dataset_display_name(name, dataset_library),
+                        "Records": f"{len(dataset_library[name]['data']):,}",
+                        "Type": overview_type(dataset_library[name]),
+                    })
+                else:
+                    overview_rows.append({
+                        "Dataset": name,
+                        "Records": "—",
+                        "Type": "GeoPackage database",
+                    })
             table_version = st.session_state.get("library_overview_version", 0)
             overview_event = st.dataframe(
                 pd.DataFrame(overview_rows), use_container_width=True, hide_index=True,
@@ -488,12 +521,17 @@ def render_dataset_library(*, show_management_links=False):
                 on_select="rerun", selection_mode="multi-row",
             )
             st.caption("Select one or more rows in the overview to use the actions below.")
+            st.caption("Types: built-in Pyrolite reference, dataset, or GeoPackage database. Select a GeoPackage row to preview or export it.")
             selected_rows = getattr(getattr(overview_event, "selection", None), "rows", [])
-            selected_for_management = [dataset_names[index] for index in selected_rows if 0 <= index < len(dataset_names)]
+            selected_entries = [overview_entries[index] for index in selected_rows if 0 <= index < len(overview_entries)]
+            selected_for_management = [name for kind, name in selected_entries if kind == "dataset"]
+            selected_geopackages = [name for kind, name in selected_entries if kind == "geopackage"]
             selected_main = selected_for_management[0] if len(selected_for_management) == 1 else current_main
             analysis_main = current_main
             selected_comparisons = [name for name in st.session_state.get("comparison_dataset_names", []) if name in dataset_names]
         else:
+            if not dataset_names:
+                return
             if st.session_state.get("main_dataset_selector") not in dataset_names:
                 st.session_state["main_dataset_selector"] = dataset_names[0]
             selected_main = st.selectbox(
@@ -519,6 +557,9 @@ def render_dataset_library(*, show_management_links=False):
                 help="Comparison datasets are available alongside the main dataset in visualizations and statistics.",
             )
             st.session_state.comparison_dataset_names = selected_comparisons
+            selected_for_management = []
+            selected_geopackages = []
+            selected_entries = []
 
         if show_management_links:
             read_only_selected = [name for name in selected_for_management if is_default_dataset(dataset_library[name])]
@@ -541,7 +582,14 @@ def render_dataset_library(*, show_management_links=False):
             rename_col, edit_col, format_col, export_col, spacer_col, combine_col, duplicate_col, delete_col = st.columns(
                 [1.0, 0.8, 0.9, 0.8, 1.2, 1.1, 1.1, 1.0]
             )
-            selected_one = selected_for_management[0] if len(selected_for_management) == 1 else None
+            selected_one = (
+                selected_for_management[0]
+                if len(selected_entries) == 1 and len(selected_for_management) == 1 else None
+            )
+            selected_geopackage = (
+                selected_geopackages[0]
+                if len(selected_entries) == 1 and len(selected_geopackages) == 1 else None
+            )
             selected_is_read_only = selected_one is not None and is_default_dataset(dataset_library[selected_one])
             selected_are_read_only = any(is_default_dataset(dataset_library[name]) for name in selected_for_management)
             with rename_col:
@@ -549,31 +597,56 @@ def render_dataset_library(*, show_management_links=False):
                     st.session_state.library_pending_rename = selected_one
                     st.rerun()
             with edit_col:
-                if st.button("🛠️ Edit", key="library_panel_edit_dataset", use_container_width=True, disabled=selected_one is None or selected_is_read_only):
-                    st.session_state.edit_workspace_dataset = selected_one
-                    st.session_state.library_persistence_mode = None
-                    st.switch_page("pages/4_Edit_Datasets.py")
+                if st.button(
+                    "🛠️ Open / edit", key="library_panel_edit_dataset", use_container_width=True,
+                    disabled=(selected_entries == [] or len(selected_entries) != 1 or selected_is_read_only),
+                ):
+                    if selected_one is not None:
+                        st.session_state.edit_workspace_dataset = selected_one
+                        st.session_state.library_persistence_mode = None
+                        st.switch_page("pages/4_Edit_Datasets.py")
+                    elif selected_geopackage is not None:
+                        database_item = relational_items[selected_geopackage]
+                        st.session_state.relational_library_open_content = database_item["content"]
+                        st.session_state.relational_library_open_name = database_item.get(
+                            "filename", f"{selected_geopackage}.gpkg"
+                        )
+                        st.switch_page("pages/11_Relational_Database.py")
             if selected_one:
                 export_frame = dataset_library[selected_one]["data"]
                 with format_col:
-                    export_format = st.selectbox("Export format", ["CSV", "Excel"], key="library_panel_export_format", label_visibility="collapsed")
+                    export_format = st.selectbox("Export format", ["CSV", "Excel"], key="library_panel_export_format_dataset", label_visibility="collapsed")
                 export_data, export_ext, export_mime = export_dataset_bytes(export_frame, export_format)
                 with export_col:
                     st.download_button("📤 Export", export_data, f"{selected_one.strip().replace(' ', '_')}.{export_ext}", export_mime, key="library_panel_export_dataset", use_container_width=True)
+            elif selected_geopackage:
+                database_item = relational_items[selected_geopackage]
+                with format_col:
+                    st.selectbox(
+                        "Export format", ["GeoPackage (.gpkg)"],
+                        key="library_panel_export_format_geopackage", label_visibility="collapsed",
+                    )
+                with export_col:
+                    st.download_button(
+                        "📤 Export", database_item["content"],
+                        file_name=database_item.get("filename", f"{selected_geopackage}.gpkg"),
+                        mime="application/geopackage+sqlite3", key="library_panel_export_geopackage",
+                        use_container_width=True,
+                    )
             else:
                 with format_col:
-                    st.selectbox("Export format", ["CSV", "Excel"], key="library_panel_export_format_disabled", disabled=True, label_visibility="collapsed")
+                    st.selectbox("Export format", ["CSV", "Excel", "GeoPackage (.gpkg)"], key="library_panel_export_format_disabled", disabled=True, label_visibility="collapsed")
                 with export_col:
                     st.button("📤 Export", key="library_panel_export_dataset_disabled", disabled=True, use_container_width=True)
             with combine_col:
-                if st.button("🔀 Combine", key="library_panel_combine_datasets", disabled=len(selected_for_management) < 2):
+                if st.button("🔀 Combine", key="library_panel_combine_datasets", disabled=len(selected_for_management) < 2 or bool(selected_geopackages)):
                     st.session_state.library_combine_destination = "New DataDive dataset"
                     st.session_state.library_combine_sources = list(selected_for_management)
                     st.session_state.manage_open_section = "combine"
                     st.session_state.library_persistence_mode = None
                     st.rerun()
             with duplicate_col:
-                if st.button("📄 Duplicate", key="library_panel_duplicate_dataset", disabled=not selected_for_management):
+                if st.button("📄 Duplicate", key="library_panel_duplicate_dataset", disabled=not selected_for_management or bool(selected_geopackages)):
                     copied_names = [duplicate_dataset(name) for name in selected_for_management]
                     st.session_state.library_overview_version = st.session_state.get("library_overview_version", 0) + 1
                     st.session_state["_dataset_library_action_notice"] = (
@@ -581,7 +654,7 @@ def render_dataset_library(*, show_management_links=False):
                     )
                     st.rerun()
             with delete_col:
-                if st.button("🗑️ Delete", key="library_panel_delete_dataset", disabled=not selected_for_management or selected_are_read_only):
+                if st.button("❌ Delete", key="library_panel_delete_dataset", disabled=not selected_for_management or bool(selected_geopackages) or selected_are_read_only):
                     st.session_state.library_pending_delete = list(selected_for_management)
                     st.session_state.pop("confirm_library_dataset_delete", None)
 
@@ -621,7 +694,7 @@ def render_dataset_library(*, show_management_links=False):
                 confirm_delete = st.checkbox("Confirm dataset deletion", key="confirm_library_dataset_delete")
                 confirm_col, cancel_col = st.columns(2)
                 with confirm_col:
-                    if st.button("Confirm delete", type="primary", key="confirm_library_dataset_delete_button", disabled=not confirm_delete):
+                    if st.button("❌ Confirm delete", type="secondary", key="confirm_library_dataset_delete_button", disabled=not confirm_delete):
                         for name in pending_delete:
                             remove_dataset(name)
                         st.session_state.pop("library_pending_delete", None)
@@ -635,12 +708,22 @@ def render_dataset_library(*, show_management_links=False):
             elif pending_delete:
                 st.session_state.pop("library_pending_delete", None)
                 st.session_state.pop("confirm_library_dataset_delete", None)
-        preview_candidates = selected_for_management if show_management_links and selected_for_management else [selected_main]
-        preview_name = next(iter(preview_candidates), None)
-        if preview_name is not None:
-            selected_frame = dataset_library[preview_name]["data"]
-            st.markdown(f"**Preview: {dataset_display_name(preview_name, dataset_library)}** · {len(selected_frame):,} rows × {len(selected_frame.columns):,} columns")
-            st.dataframe(selected_frame.head(20), use_container_width=True, hide_index=True)
+        if show_management_links and selected_geopackages and len(selected_entries) == 1:
+            preview_database_name = selected_geopackages[0]
+            preview_database = relational_items[preview_database_name]
+            st.markdown(f"**Preview: {preview_database_name}** · GeoPackage database")
+            file_name = preview_database.get("filename", f"{preview_database_name}.gpkg")
+            file_size = len(preview_database.get("content", b""))
+            st.caption(f"{file_name} · {file_size:,} bytes · Select **GeoPackage (.gpkg)** above to export the database.")
+        elif show_management_links and selected_geopackages:
+            st.info("Select one item at a time to preview or export it.")
+        else:
+            preview_candidates = selected_for_management if show_management_links and selected_for_management else [selected_main]
+            preview_name = next(iter(preview_candidates), None)
+            if preview_name is not None:
+                selected_frame = dataset_library[preview_name]["data"]
+                st.markdown(f"**Preview: {dataset_display_name(preview_name, dataset_library)}** · {len(selected_frame):,} rows × {len(selected_frame.columns):,} columns")
+                st.dataframe(selected_frame.head(20), use_container_width=True, hide_index=True)
 
         for name in dataset_names:
             item = dataset_library[name]
@@ -648,6 +731,15 @@ def render_dataset_library(*, show_management_links=False):
             with st.expander(f"{dataset_display_name(name, dataset_library)} · {role} · {len(item['data']):,} records"):
                 if item.get("filename"):
                     st.caption(f"Imported from: {item['filename']}")
+                lineage = item.get("lineage", [])
+                if lineage:
+                    with st.expander("Dataset history", expanded=False):
+                        st.caption("Inspired by GCDkit’s focus on data management and recalculation ([source](https://gcdkit.org/)). DataDive records library actions here. Timestamps use UTC; this is a working history, not a cryptographic audit log.")
+                        for event in lineage:
+                            when = event.get("time_utc", "")
+                            action = event.get("action", "Dataset action")
+                            details = event.get("details", "")
+                            st.markdown(f"- **{action}** · {when}  \n  {details}")
                 if is_default_dataset(item):
                     render_section_description("Bundled reference dataset · read-only. Duplicate this dataset to create an editable copy.")
                 st.dataframe(item["data"].head(20), use_container_width=True, hide_index=True)
@@ -684,7 +776,7 @@ def render_dataset_library(*, show_management_links=False):
                             st.session_state["_dataset_library_action_notice"] = f"Created **{copied_name}** as a copy."
                             st.rerun()
                     with preview_delete_col:
-                        if st.button("🗑️ Delete", key=f"delete_preview_{name}", disabled=read_only_default):
+                        if st.button("❌ Delete", key=f"delete_preview_{name}", disabled=read_only_default):
                             st.session_state.library_pending_delete = [name]
                             st.session_state.pop("confirm_library_dataset_delete", None)
                             st.rerun()

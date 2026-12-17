@@ -1,17 +1,15 @@
 """Shared column mapping and review UI for imported analysis datasets."""
 
 import hashlib
-from importlib import resources
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 from streamlit.components.v1 import declare_component
 
-from m3g import CompositionDatabase
 from utils.data_status_ui import render_current_data_status
 from utils.dataset_registry import dataset_display_name, ensure_dataset_registry, is_default_dataset, register_dataset, replace_dataset
-from utils.navigation import mark_workflow_step_complete, render_section_description
+from utils.navigation import render_section_description
 
 _mapping_table = declare_component(
     "datadive_dataset_mapping_table",
@@ -62,18 +60,6 @@ def prepare_imported_dataframe(df):
     return make_unique_column_names(df)
 
 
-def _bundled_variables():
-    try:
-        data_dir = Path(str(resources.files("m3g").joinpath("data")))
-        database = CompositionDatabase(
-            data_dir / "reference_compositions.csv",
-            data_dir / "variable_definitions.csv",
-        )
-        return database.composition_columns
-    except Exception:
-        return []
-
-
 def _normalize(value):
     return "".join(character.casefold() for character in str(value) if character.isalnum())
 
@@ -111,8 +97,6 @@ def render_raw_dataset_save(*, source_label=None, excluded_source=None):
         st.session_state.main_dataset_selector = actual_name
         pending["raw_dataset_saved_name"] = actual_name
         st.session_state.pending_dataset_import = pending
-        if source != "GEOROC 2.0 API":
-            mark_workflow_step_complete(1)
         saved_frame = ensure_dataset_registry()[actual_name]["data"]
         if not saved_frame.equals(pending["raw_data"]):
             st.error(f"The saved copy of **{actual_name}** does not match the uploaded data.")
@@ -256,7 +240,6 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
         if isinstance(variable_value, list) else selected_variables
     )
 
-    builtin_variables = _bundled_variables()
     default_names = {}
     for column in columns:
         if column == sample_column:
@@ -264,10 +247,7 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
         elif column in metadata_columns:
             default_names[column] = str(column)
         elif column in variable_columns:
-            default_names[column] = next(
-                (name for name in builtin_variables if _normalize(name) == _normalize(column)),
-                str(column),
-            )
+            default_names[column] = str(column)
         else:
             default_names[column] = ""
     role_key = hashlib.sha1(
@@ -450,7 +430,6 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
             )
             action = "Replaced"
         st.session_state.last_saved_dataset_import_signature = pending.get("signature")
-        mark_workflow_step_complete(4)
         st.session_state.dataset_query_scope = actual_name
         st.session_state.dataset_import_success_message = (
             f"{action} **{actual_name}** with {len(output):,} rows and {len(output.columns):,} mapped columns."

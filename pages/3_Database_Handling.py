@@ -31,7 +31,7 @@ active_workspace = st.session_state.get("manage_open_section")
 if active_workspace == "edit":
     st.session_state.manage_open_section = None
     active_workspace = None
-workspace_titles = {"import": "📁 Add dataset", "combine": "🔀 Combine datasets"}
+workspace_titles = {"import": "＋ Add dataset or GeoPackage", "combine": "🔀 Combine datasets"}
 if active_workspace in workspace_titles:
     with st.container(key="dataset-library-panel"):
         if active_workspace == "import":
@@ -59,7 +59,7 @@ if active_workspace in workspace_titles:
         if st.session_state.get("manage_open_section") == "import":
             import_method = st.session_state.setdefault("manage_import_method", "Load file")
             uploaded_file = None
-            import_file_col, online_col = st.columns(2)
+            import_file_col, online_col, geopackage_col = st.columns([1.2, 1, 1])
             with import_file_col:
                 with st.container(border=True):
                     uploaded_file = st.file_uploader(
@@ -76,6 +76,15 @@ if active_workspace in workspace_titles:
                         st.session_state.manage_open_section = "import"
                         st.rerun()
                     st.caption("Search linked sources or retrieve GEOROC measurements.")
+            with geopackage_col:
+                with st.container(border=True):
+                    if st.button(
+                        "🗃️ GeoPackage database", key="manage_add_geopackage",
+                        use_container_width=True,
+                    ):
+                        st.session_state.relational_active_section = "Import data"
+                        st.switch_page("pages/11_Relational_Database.py")
+                    st.caption("Create or open a relational .gpkg database.")
             if uploaded_file is not None:
                 import_method = "Load file"
                 st.session_state.manage_import_method = "Load file"
@@ -142,8 +151,6 @@ if active_workspace in workspace_titles:
                                     st.error(f"The saved copy of **{saved_name}** does not match the uploaded data.")
                                 else:
                                     st.success(f"Saved **{saved_name}** · {len(saved_frame):,} rows × {len(saved_frame.columns):,} columns")
-                                    st.caption(f"Saved dataset preview: {saved_name}")
-                                    st.dataframe(saved_frame.head(20), use_container_width=True, hide_index=True)
                     except Exception as exc:
                         st.error(f"Could not load this file: {exc}")
 

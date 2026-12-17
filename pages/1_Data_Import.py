@@ -1,5 +1,5 @@
 import streamlit as st
-from utils.navigation import render_page_intro, render_sidebar_navigation, render_workflow_continue
+from utils.navigation import render_page_intro, render_sidebar_navigation
 
 render_sidebar_navigation()
 import pandas as pd
@@ -257,9 +257,3 @@ if (
 
 from utils.dataset_library_ui import render_dataset_library
 render_dataset_library()
-pending_import = st.session_state.get("pending_dataset_import")
-completed_upload = bool(
-    1 in st.session_state.get("workflow_completed_steps", [])
-    or (isinstance(pending_import, dict) and pending_import.get("raw_dataset_saved_name"))
-)
-render_workflow_continue(1, completed=completed_upload)

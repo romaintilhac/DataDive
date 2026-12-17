@@ -128,18 +128,32 @@ def render_plot_style_controls(key_prefix="plot_style"):
         minor_tick_length = tick_size_cols[2].slider("Minor tick length", 0, 15, 3, key=f"{key_prefix}_minor_tick_length")
         minor_tick_width = tick_size_cols[3].slider("Minor tick width", 0, 4, 1, key=f"{key_prefix}_minor_tick_width")
         st.markdown("**Text**")
-        font_col, size_col, title_size_col = st.columns(3)
+        font_col, size_col, title_size_col, title_align_col = st.columns(4)
         font = font_col.selectbox(
             "Font", ["Arial", "Helvetica", "Georgia", "Times New Roman", "Courier New", "Verdana"],
             key=f"{key_prefix}_font",
         )
         font_size = size_col.slider("Font size", 8, 24, 13, key=f"{key_prefix}_font_size")
         title_size = title_size_col.slider("Title size", 10, 32, 18, key=f"{key_prefix}_title_size")
+        title_alignment = title_align_col.selectbox(
+            "Title / caption alignment", ["Left", "Center", "Right"], key=f"{key_prefix}_title_alignment",
+        )
+        text_color = st.color_picker(
+            "Plot text color", "#111111", key=f"{key_prefix}_text_color",
+            help="Applies to titles, captions, axes, ticks, and legends.",
+        )
+        axis_label_col, tick_label_col = st.columns(2)
+        axis_label_size = axis_label_col.slider(
+            "Axis label size", 8, 24, 13, key=f"{key_prefix}_axis_label_size",
+        )
+        tick_label_size = tick_label_col.slider(
+            "Tick number size", 8, 24, 11, key=f"{key_prefix}_tick_label_size",
+        )
         st.markdown("**Markers and lines**")
         edge_col, edge_width_col, marker_size_col, line_width_col = st.columns(4)
-        marker_edge = edge_col.color_picker("Marker edge color", "#333333", key=f"{key_prefix}_marker_edge")
-        marker_edge_width = edge_width_col.slider("Marker edge width", 0, 4, 1, key=f"{key_prefix}_marker_edge_width")
-        marker_size = marker_size_col.slider("Marker size", 3, 18, 8, key=f"{key_prefix}_marker_size")
+        marker_edge = edge_col.color_picker("Marker edge color", "#202020", key=f"{key_prefix}_marker_edge_v4")
+        marker_edge_width = edge_width_col.slider("Marker edge width", 0, 5, 2, key=f"{key_prefix}_marker_edge_width_v4")
+        marker_size = marker_size_col.slider("Marker size", 3, 18, 10, key=f"{key_prefix}_marker_size_v4")
         line_width = line_width_col.slider("Line width", 1, 5, 2, key=f"{key_prefix}_line_width")
         st.markdown("**Error bar styling**")
         error_cols = st.columns(3)
@@ -150,8 +164,17 @@ def render_plot_style_controls(key_prefix="plot_style"):
             "Error bar direction", ["Both directions", "Positive only", "Negative only"],
             key=f"{key_prefix}_error_direction",
         )
+        st.markdown("**Legend and caption placement**")
+        legend_position = st.selectbox(
+            "Legend position", ["Bottom", "Right", "Top", "Left"],
+            key=f"{key_prefix}_legend_position",
+            help="Place category color and marker captions around the figure.",
+        )
     return {
         "font": font, "font_size": font_size, "title_size": title_size,
+        "title_alignment": title_alignment, "text_color": text_color,
+        "axis_label_size": axis_label_size, "tick_label_size": tick_label_size,
+        "legend_position": legend_position,
         "show_frame": show_frame, "show_major_grid": show_major_grid,
         "show_minor_grid": show_minor_grid,
         "show_major_ticks": show_major_ticks, "show_minor_ticks": show_minor_ticks,
@@ -217,6 +240,9 @@ def apply_plot_style(figure, style):
         figure.layout._props.pop("legend2", None)
     axis_style = {
         "layer": "above traces",
+        "automargin": True,
+        "title": {"font": {"family": style["font"], "size": style["axis_label_size"], "color": style.get("text_color", "#111111")}},
+        "tickfont": {"family": style["font"], "size": style["tick_label_size"], "color": style.get("text_color", "#111111")},
         "showline": style["show_frame"],
         "mirror": style["show_frame"],
         "linecolor": "#444444",
@@ -245,22 +271,49 @@ def apply_plot_style(figure, style):
         group = getattr(trace, "legendgroup", "") or "default"
         legend_groups[group] = legend_groups.get(group, 0) + 1
     legend_rows = sum((count + 4) // 5 for count in legend_groups.values()) if figure.layout.legend is not None else 0
-    bottom_margin = 60 + (legend_rows * 24)
+    legend_position = style.get("legend_position", "Bottom")
+    bottom_margin = 60 + (legend_rows * 24) if legend_position == "Bottom" else 60
+    top_margin = 65 + (legend_rows * 24) if legend_position == "Top" else 65
+    if layout_meta.get("datadive_batch_figure"):
+        top_margin = max(top_margin, 110)
+    legend_font_size = max(9, style["font_size"] - 1)
+    text_color = style.get("text_color", "#111111")
+    legend_base = {
+        "title": {"text": ""}, "font": {"size": legend_font_size, "color": text_color},
+        "bgcolor": "rgba(255,255,255,0.96)", "bordercolor": "#DCE3E9", "borderwidth": 1,
+        "traceorder": "grouped", "tracegroupgap": 10, "itemsizing": "constant",
+    }
+    legend_layouts = {
+        "Bottom": {"orientation": "h", "x": 0, "xanchor": "left", "y": -0.18},
+        "Top": {"orientation": "h", "x": 0, "xanchor": "left", "y": 1.08, "yanchor": "bottom"},
+        "Right": {"orientation": "v", "x": 1.02, "xanchor": "left", "y": 1, "yanchor": "top"},
+        "Left": {"orientation": "v", "x": -0.02, "xanchor": "right", "y": 1, "yanchor": "top"},
+    }
+    legend_base.update(legend_layouts.get(legend_position, legend_layouts["Bottom"]))
     if legend_rows:
-        figure.update_layout(
-            legend={"orientation": "h", "x": 0, "xanchor": "left", "y": -0.16, "entrywidth": 110, "entrywidthmode": "pixels", "traceorder": "grouped"},
-        )
+        figure.update_layout(legend=legend_base)
+    left_margin, right_margin = 65, 25
+    if legend_rows and legend_position == "Right":
+        right_margin = 190
+    elif legend_rows and legend_position == "Left":
+        left_margin = 190
     layout_meta = {**layout_meta, "datadive_legend_bottom_margin": bottom_margin}
-    left_margin, right_margin, top_margin = 65, 25, 65
+    title_x, title_anchor = {"Left": (0.02, "left"), "Center": (0.5, "center"), "Right": (0.98, "right")}.get(
+        style.get("title_alignment", "Left"), (0.02, "left")
+    )
+    title_text = figure.layout.title.text or ""
+    if "<br>" in title_text:
+        top_margin += 22
     meta_ratio = float(layout_meta.get("datadive_plot_area_ratio", DEFAULT_PLOT_AREA_RATIO))
     plot_width = PLOT_CANVAS_WIDTH - left_margin - right_margin
     plot_height = round(plot_width / meta_ratio)
     figure.update_layout(
-        font={"family": style["font"], "size": style["font_size"]},
-        title={"font": {"size": style["title_size"]}},
+        font={"family": style["font"], "size": style["font_size"], "color": text_color},
+        title={"font": {"size": style["title_size"], "color": text_color}, "x": title_x, "xanchor": title_anchor},
         width=PLOT_CANVAS_WIDTH,
         height=plot_height + top_margin + bottom_margin,
         margin={"l": left_margin, "r": right_margin, "t": top_margin, "b": bottom_margin},
+        legend=legend_base if legend_rows else figure.layout.legend,
         xaxis=axis_style,
         yaxis=axis_style,
     )
@@ -268,8 +321,13 @@ def apply_plot_style(figure, style):
     # rather than leaving only the primary x and y axes styled.
     figure.update_xaxes(**axis_style)
     figure.update_yaxes(**axis_style)
+    for annotation in figure.layout.annotations or ():
+        annotation_font = annotation.font.to_plotly_json() if annotation.font else {}
+        annotation.update(font={**annotation_font, "color": text_color})
     if any(getattr(trace, "type", None) == "scatterternary" for trace in figure.data):
         ternary_tick_style = {
+            "title": {"font": {"family": style["font"], "size": style["axis_label_size"], "color": text_color}},
+            "tickfont": {"family": style["font"], "size": style["tick_label_size"], "color": text_color},
             "showgrid": style["show_major_grid"],
             "gridcolor": "#D8DDE3",
             "gridwidth": 1,
@@ -289,7 +347,11 @@ def apply_plot_style(figure, style):
             if trace.marker is not None:
                 trace.marker.update(color=style["error_color"], size=max(1, style["error_cap"] * 1.5))
             continue
-        if getattr(trace, "type", None) in {"scatter", "scatterternary"} and getattr(trace, "marker", None) is not None:
+        # Plotly stores point styling on multiple trace types, including
+        # scatter, scatterternary, box, and violin. Apply one shared outline
+        # rule wherever a trace exposes a marker so no plot family silently
+        # drops the user's edge settings.
+        if getattr(trace, "marker", None) is not None:
             trace.marker.update(
                 size=style["marker_size"],
                 line={"color": style["marker_edge"], "width": style["marker_edge_width"]},

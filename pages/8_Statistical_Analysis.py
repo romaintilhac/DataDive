@@ -1,5 +1,5 @@
 import streamlit as st
-from utils.navigation import render_page_intro, render_sidebar_navigation, render_workflow_continue
+from utils.navigation import render_page_intro, render_sidebar_navigation
 
 render_sidebar_navigation()
 
@@ -14,7 +14,6 @@ library = ensure_dataset_registry()
 names = list(library)
 if not names:
     st.info("Import or create a dataset first. It will be available here in the shared dataset library.")
-    render_workflow_continue(9, completed=False)
     st.stop()
 
 if st.session_state.get("statistics_dataset_selector") not in names:
@@ -28,11 +27,3 @@ if selected != st.session_state.get("main_dataset_name"):
     activate_main_dataset(selected)
 
 render_statistical_analysis()
-analysis_outputs = (
-    "summary_stats", "corr_matrix", "pair_stats", "ttest_result", "pca_result",
-    "cluster_result", "outlier_info", "quality_report",
-)
-render_workflow_continue(
-    9,
-    completed=any(st.session_state.get(key) is not None for key in analysis_outputs),
-)

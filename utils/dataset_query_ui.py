@@ -8,13 +8,44 @@ import streamlit as st
 from utils.data_status_ui import render_current_data_status
 from utils.dataset_registry import dataset_display_name, ensure_dataset_registry, register_dataset
 from utils.dataset_library_ui import export_dataset_bytes
-from utils.navigation import mark_workflow_step_complete, render_section_description
+from utils.navigation import render_section_description
 
 
 def _prefill_text_filter(text_key, detected_key):
     selected = st.session_state.get(detected_key)
     if selected and selected != "Choose a detected entry…":
         st.session_state[text_key] = selected
+
+
+def _query_filter_choice(rule_id, column):
+    """Return a compact, readable description of one active filter choice."""
+    if column is None:
+        return None
+    operator = st.session_state.get(f"query_filter_operator_{rule_id}_{column}")
+    if not operator:
+        return str(column)
+
+    value = None
+    if operator == "between":
+        value = st.session_state.get(f"query_filter_range_{rule_id}_{column}")
+        if value:
+            value = f"{value[0]:g}–{value[1]:g}"
+    elif operator in {"greater than or equal", "less than or equal", "equals"}:
+        value = st.session_state.get(f"query_filter_value_{rule_id}_{column}_{operator}")
+        if value is None:
+            value = st.session_state.get(f"query_filter_equals_{rule_id}_{column}")
+    elif operator in {"is any of", "is not any of"}:
+        selected = st.session_state.get(f"query_filter_values_{rule_id}_{column}", [])
+        if selected:
+            value = ", ".join(str(item) for item in selected[:2])
+            if len(selected) > 2:
+                value += f" +{len(selected) - 2}"
+    elif operator == "contains text":
+        value = st.session_state.get(f"query_filter_text_{rule_id}_{column}")
+
+    if value not in (None, ""):
+        return f"{column} {operator} {value}"
+    return f"{column} {operator}"
 
 
 def render_dataset_query():
@@ -24,7 +55,7 @@ def render_dataset_query():
     library = ensure_dataset_registry()
     dataset_names = list(library)
     if not dataset_names:
-        st.info("No datasets are available yet. Import or map data above, or add M3G references in Step 2.")
+        st.info("No datasets are available yet. Import a file, search an online source, or map an existing dataset first.")
         return
 
     scope_options = dataset_names + ["All datasets"]
@@ -50,6 +81,7 @@ def render_dataset_query():
             for name in dataset_names
             for column in library[name].get("metadata_columns", [])
         }
+        query_metadata_columns.add("Dataset_Name")
         for name in dataset_names:
             frame = library[name]["data"].copy().reset_index(drop=True)
             frame["Dataset_Name"] = name
@@ -58,6 +90,7 @@ def render_dataset_query():
     else:
         query_dataset_names = [scope]
         query_metadata_columns = set(library[scope].get("metadata_columns", []))
+        query_metadata_columns.add("Dataset_Name")
         source_df = library[scope]["data"].copy().reset_index(drop=True)
         source_df["Dataset_Name"] = scope
 
@@ -71,24 +104,27 @@ def render_dataset_query():
         st.session_state.query_filter_match = "All filters (AND)"
 
     columns = list(source_df.columns)
-    default_column = next(
-        (column for column in columns if not pd.api.types.is_numeric_dtype(source_df[column]) and source_df[column].nunique(dropna=True) <= 100),
-        columns[0] if columns else None,
+    metadata_columns = [column for column in columns if column in query_metadata_columns]
+    data_columns = [column for column in columns if column not in query_metadata_columns]
+    st.markdown(
+        """<style>
+        .st-key-query_add_metadata_filter button { background:#dcebfa !important; color:#23384d !important; border-color:#a9c7e2 !important; }
+        .st-key-query_add_metadata_filter button:hover { background:#c9def1 !important; border-color:#85afd5 !important; }
+        .st-key-query_add_data_filter button { background:#e2f0d9 !important; color:#31432a !important; border-color:#b4cda7 !important; }
+        .st-key-query_add_data_filter button:hover { background:#d1e5c4 !important; border-color:#98bc84 !important; }
+        </style>""",
+        unsafe_allow_html=True,
     )
 
-    action_col, match_col, reset_col = st.columns([1, 2, 1])
-    with action_col:
-        if st.button("＋ Add filter", key="query_add_filter"):
-            st.session_state.query_filter_rules.append(st.session_state.query_filter_next_id)
-            st.session_state.query_filter_next_id += 1
-            st.rerun()
-    with match_col:
-        match_mode = st.selectbox(
-            "Combine filters", ["All filters (AND)", "Any filter (OR)"], key="query_filter_match",
-            help="AND narrows rows step by step. OR keeps rows matching at least one rule.",
+    def default_for(candidates):
+        return next(
+            (column for column in candidates if not pd.api.types.is_numeric_dtype(source_df[column]) and source_df[column].nunique(dropna=True) <= 100),
+            candidates[0] if candidates else None,
         )
+
+    _, reset_col = st.columns([5, 1])
     with reset_col:
-        if st.button("Reset filters", key="query_clear_all"):
+        if st.button("↺ Reset filters", key="query_clear_all", type="secondary", use_container_width=True):
             st.session_state.query_filter_rules = []
             st.session_state.pop("analysis_data", None)
             st.session_state.pop("processed_data", None)
@@ -97,25 +133,72 @@ def render_dataset_query():
             st.session_state.pop("_query_scope_cache", None)
             st.rerun()
 
+    add_filters_col, match_col = st.columns([2.4, 2])
+    with add_filters_col:
+        st.caption("Add filter")
+        with st.container(horizontal=True, gap="small"):
+            add_metadata_filter = st.button("＋ Metadata", key="query_add_metadata_filter", type="secondary", help="Add a metadata filter")
+            add_data_filter = st.button("＋ Data", key="query_add_data_filter", type="secondary", help="Add a data filter")
+    if add_metadata_filter:
+        st.session_state.query_filter_rules.append(st.session_state.query_filter_next_id)
+        st.session_state[f"query_filter_kind_{st.session_state.query_filter_next_id}"] = "metadata"
+        st.session_state.query_filter_next_id += 1
+        st.rerun()
+    if add_data_filter:
+        st.session_state.query_filter_rules.append(st.session_state.query_filter_next_id)
+        st.session_state[f"query_filter_kind_{st.session_state.query_filter_next_id}"] = "data"
+        st.session_state.query_filter_next_id += 1
+        st.rerun()
+    with match_col:
+        match_mode = st.selectbox(
+            "Combine filters", ["All filters (AND)", "Any filter (OR)"], key="query_filter_match",
+            help="AND narrows rows step by step. OR keeps rows matching at least one rule.",
+        )
     rule_masks = []
     progressive_df = source_df
     active_rules = list(st.session_state.query_filter_rules)
     for position, rule_id in enumerate(active_rules, start=1):
+        kind_key = f"query_filter_kind_{rule_id}"
+        if st.session_state.get(kind_key) not in {"metadata", "data"}:
+            st.session_state[kind_key] = "metadata"
+        kind = st.session_state[kind_key]
+        available_columns = metadata_columns if kind == "metadata" else data_columns
+        card_background, card_border = (
+            ("#dcebfa", "#a9c7e2") if kind == "metadata" else ("#e2f0d9", "#b4cda7")
+        )
+        st.markdown(
+            f"<style>.st-key-query_filter_card_{rule_id} {{ background:{card_background}; border-color:{card_border}; border-radius:.7rem; }}</style>",
+            unsafe_allow_html=True,
+        )
         column_key = f"query_filter_column_{rule_id}"
-        if st.session_state.get(column_key) not in columns:
+        if st.session_state.get(column_key) not in available_columns:
             st.session_state.pop(column_key, None)
-        if column_key not in st.session_state and default_column is not None:
-            st.session_state[column_key] = default_column
-        with st.container(border=True):
-            col_rule, col_field, col_remove = st.columns([0.45, 3, 0.7])
+        if column_key not in st.session_state:
+            default_column = default_for(available_columns)
+            if default_column is not None:
+                st.session_state[column_key] = default_column
+        with st.container(border=True, key=f"query_filter_card_{rule_id}"):
+            col_rule, col_field, col_switch, col_remove = st.columns([0.45, 2.4, 1.1, 0.7])
             col_rule.markdown(f"**Filter {position}**")
             with col_field:
-                column = st.selectbox("Column", columns, key=column_key)
+                if available_columns:
+                    column = st.selectbox("Metadata column" if kind == "metadata" else "Data column", available_columns, key=column_key)
+                else:
+                    column = None
+                    st.caption(f"No {kind} columns are available in this query source.")
+            with col_switch:
+                st.caption("Filter type")
+                if st.button("Use data" if kind == "metadata" else "Use metadata", key=f"query_filter_switch_{rule_id}"):
+                    st.session_state[kind_key] = "data" if kind == "metadata" else "metadata"
+                    st.session_state.pop(column_key, None)
+                    st.rerun()
             with col_remove:
                 if st.button("Remove", key=f"query_remove_filter_{rule_id}"):
                     st.session_state.query_filter_rules.remove(rule_id)
                     st.rerun()
 
+            if column is None:
+                continue
             series = source_df[column]
             operator_key = f"query_filter_operator_{rule_id}_{column}"
             if pd.api.types.is_numeric_dtype(series):
@@ -235,6 +318,22 @@ def render_dataset_query():
         st.dataframe(filtered_df.head(30), use_container_width=True, hide_index=True)
 
     query_name_key = f"query_result_name_{hashlib.sha1(scope.encode('utf-8')).hexdigest()[:10]}"
+    filter_choices = [
+        choice
+        for rule_id in active_rules
+        if (choice := _query_filter_choice(
+            rule_id,
+            st.session_state.get(f"query_filter_column_{rule_id}"),
+        ))
+    ]
+    filter_description = "; ".join(filter_choices) if filter_choices else "all rows"
+    default_query_name = f"{scope} — {filter_description}"
+    if len(default_query_name) > 100:
+        default_query_name = default_query_name[:97].rstrip(" ,;—") + "…"
+    name_default_signature = hashlib.sha1(default_query_name.encode("utf-8")).hexdigest()
+    if st.session_state.get(f"{query_name_key}_default_signature") != name_default_signature:
+        st.session_state[query_name_key] = default_query_name
+        st.session_state[f"{query_name_key}_default_signature"] = name_default_signature
     query_action_token = hashlib.sha1(
         (scope + filtered_df.to_csv(index=False)).encode("utf-8")
     ).hexdigest()[:10]
@@ -242,7 +341,7 @@ def render_dataset_query():
     delete_col, duplicate_col, save_col = st.columns(3)
     with delete_col:
         with st.container(border=True):
-            st.markdown("**Delete matching rows**")
+            st.markdown("**❌ Delete matching rows**")
             if scope == "All datasets":
                 st.caption("Choose one dataset above to delete rows from it.")
             elif not active_rules:
@@ -257,7 +356,7 @@ def render_dataset_query():
                     disabled=filtered_df.empty,
                 )
                 if st.button(
-                    "Delete matching rows", key=f"query_delete_rows_{query_action_token}",
+                    "❌ Delete matching rows", key=f"query_delete_rows_{query_action_token}",
                     type="secondary", use_container_width=True,
                     disabled=(scope == "All datasets" or not active_rules or filtered_df.empty
                               or len(filtered_df) == len(source_df) or not confirm_delete),
@@ -269,7 +368,6 @@ def render_dataset_query():
                     st.session_state.pop("processed_data", None)
                     st.session_state.pop("_query_result_cache", None)
                     st.session_state.pop("_query_scope_cache", None)
-                    mark_workflow_step_complete(6)
                     st.success(f"Deleted {len(filtered_df):,} matching row(s) from **{scope}**.")
                     st.rerun()
     with duplicate_col:
@@ -293,7 +391,6 @@ def render_dataset_query():
                         f"Duplicate of {scope}",
                         metadata_columns=list(library[scope].get("metadata_columns", [])),
                     )
-                    mark_workflow_step_complete(6)
                     st.success(f"Created **{saved_name}** as a copy of **{scope}**.")
                     st.rerun()
     with save_col:
@@ -301,7 +398,7 @@ def render_dataset_query():
             st.markdown("**Save matching rows as new**")
             st.caption("Keep this filtered subset as a separate dataset.")
             query_name = st.text_input(
-                "New dataset name", value=f"{scope} — query result", key=query_name_key,
+                "New dataset name", value=default_query_name, key=query_name_key,
                 label_visibility="collapsed",
             )
             if st.button(
@@ -314,7 +411,6 @@ def render_dataset_query():
                     f"Query result from {scope}",
                     metadata_columns=list(query_metadata_columns | {"Dataset_Name"}),
                 )
-                mark_workflow_step_complete(6)
                 st.success(f"Saved **{saved_name}** with {len(filtered_df):,} rows. It is now available in the shared dataset library.")
                 st.rerun()
             export_format = st.selectbox(

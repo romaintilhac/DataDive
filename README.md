@@ -1,38 +1,43 @@
 # DataDive
 
-Bring datasets together. Explore. Turn them into clear figures. It combines a Streamlit interface with pandas, Plotly, M3G reference database handling, and Pyrolite analysis tools.
+DataDive is a desktop-friendly geochemistry workspace for organizing datasets, mapping and cleaning columns, calculating common geochemical parameters, querying records, and building interactive plots. It combines a Streamlit interface with pandas, Plotly, and Pyrolite.
 
-## Run locally
+## Get started
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) once, then from this folder:
+Try the hosted app at [datadive.streamlit.app](https://datadive.streamlit.app/), or run DataDive locally:
 
 ```bash
 uv sync
 uv run streamlit run app.py
 ```
 
-Open the local address printed in the terminal. The first run installs the pinned Python dependencies; later runs reuse the environment. A conventional Python installation also works with `python -m pip install -r requirements.txt` followed by `streamlit run app.py`.
+DataDive requires Python 3.11 or later. If you do not have `uv`, install it from the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/). You can also use a virtual environment and install `requirements.txt` with pip.
 
-## Start with your data
+When Streamlit starts, open the local address it prints in the terminal. The Home page links to the main tasks. To try the workflow without preparing a file, open **Teaching example** and add its clearly labeled synthetic basalt suite to your session library.
 
-1. **File upload** imports CSV or Excel files as named raw datasets.
-2. **Data mapping** identifies sample metadata and measurement columns and saves a mapped copy.
-3. **Manage library** edits rows and columns, combines datasets, and validates M3G database updates.
-4. **Data processing** cleans values and calculates geochemical parameters.
-5. **Data query** saves filtered subsets as named datasets.
-6. **Plots & diagrams** builds binary, ternary, REE, classification, and custom ratio plots. Add chosen plots to the gallery to assemble Cartesian multi-panel figures.
-7. **Statistical analysis** explores summaries, correlations, group comparisons, and multivariate patterns.
+Optional teaching and review tools include a dataset history trail (inspired by GCDkit's data-management workflow), configurable quality flags (inspired by GeoChem Studio's geochemical QA/QC tools), linked plot selections (inspired by Kaligeos), and a guided practice lesson (inspired by Pyrolite's worked examples). Inspiration is credited in the relevant pages and in the [user guide](docs/USER_GUIDE.md); these are DataDive adaptations, not reproductions of those products.
 
-Online database search is under development. The shipped M3G original is read-only; map and validate incoming datasets before updating an editable local or personal M3G library. See the [user guide](docs/USER_GUIDE.md) for workflow instructions.
+## What you can do
 
-## Data privacy and sharing
+- Import CSV and Excel files, including one dataset per Excel sheet.
+- Keep named datasets in a session library, map fields, clean or calculate values, combine datasets, and query rows.
+- Make binary, ternary, REE, multi-element, TAS, AFM, custom, and isotope plots; save settings as portable plot recipes; build multi-panel binary or ternary figures.
+- Explore summary statistics, correlations, group comparisons, and multivariate analysis.
+- Create a relational GeoPackage database for linked project, locality, sample, material, analytical-run, and measurement records.
+- Browse bundled Pyrolite reference compositions.
 
-The hosted app opens the full DataDive interface. Uploaded files are processed by the hosted server in isolated Streamlit sessions; user libraries and workspaces are not read from or written to shared server files. Download backups to keep hosted work. Run `app.py` locally when you want uploads and analysis to stay on your computer and to save your library and workspace persistently there. The hosted M3G page uses the bundled read-only references; create or update persistent M3G libraries locally.
+## Data handling
 
-## M3G composition model
+> **Hosted-session notice:** Files you upload to the hosted app are sent to and processed on the DataDive server. Your work is isolated to your app session and is not saved to shared server library or workspace files. Download a library or workspace backup before the session ends if you want to keep it. For files that must stay on your computer during analysis, run DataDive locally.
 
-DataDive incorporates the M3G composition, database, and update APIs and bundled CSV reference tables. The standalone M3G checkout remains separate. The integrated package keeps its public Python namespace as `m3g` and existing `~/.m3g/` data directory for compatibility.
+Local runs can save the dataset library and workspace under `~/.datadive/`; GeoPackage databases are downloaded as `.gpkg` files.
+
+## Documentation
+
+- [Quick start](docs/QUICK_START.md) — import a file and make a first plot.
+- [User guide](docs/USER_GUIDE.md) — workflows, editing, analysis, export, storage, and troubleshooting.
+- [Relational database guide](docs/RELATIONAL_DATABASE.md) — the GeoPackage data model and import workflow.
 
 ## Credits
 
-Maintained by Romain Tilhac. See the [DataDive GitHub repository](https://github.com/romaintilhac/DataDive) for source code and project acknowledgements. When publishing work that uses M3G or Pyrolite data and methods, follow their respective citation guidance.
+Maintained by [Romain Tilhac](https://romaintilhac.github.io). See the [DataDive repository](https://github.com/romaintilhac/DataDive) for source code and project acknowledgements. Consult Pyrolite citation guidance when using its reference data or methods.
