@@ -728,7 +728,13 @@ def library_export_frame(path: str | Path, selected_keys: list[str]) -> pd.DataF
     return frame.drop(columns=["id", "parent_entity_id", "source"], errors="ignore")
 
 
-def subtree_analysis_frame(path: str | Path, entity_ids: int | list[int]) -> pd.DataFrame:
+def subtree_analysis_frame(
+    path: str | Path,
+    entity_ids: int | list[int],
+    *,
+    include_internal: bool = False,
+    include_selected_root: bool = False,
+) -> pd.DataFrame:
     """Return actual-data rows attached anywhere below one or more entities."""
     selected_ids = [int(entity_ids)] if isinstance(entity_ids, (int, np.integer)) else [int(value) for value in entity_ids]
     if not selected_ids:
@@ -736,18 +742,20 @@ def subtree_analysis_frame(path: str | Path, entity_ids: int | list[int]) -> pd.
     with connect(path) as connection:
         connection.execute("CREATE TEMP TABLE selected_roots (id INTEGER PRIMARY KEY)")
         connection.executemany("INSERT OR IGNORE INTO selected_roots(id) VALUES (?)", [(value,) for value in selected_ids])
-        data_ids = {
-            row[0] for row in connection.execute(
-                "WITH RECURSIVE descendants(id) AS ("
-                "SELECT id FROM selected_roots UNION SELECT e.id FROM dd_entities e JOIN descendants d ON e.parent_id=d.id) "
-                "SELECT di.id FROM dd_data_index di JOIN descendants d ON di.parent_entity_id=d.id",
+        data_roots = {
+            int(row[0]): int(row[1]) for row in connection.execute(
+                "WITH RECURSIVE descendants(id,selected_root_id) AS ("
+                "SELECT id,id FROM selected_roots UNION SELECT e.id,d.selected_root_id FROM dd_entities e JOIN descendants d ON e.parent_id=d.id) "
+                "SELECT di.id,d.selected_root_id FROM dd_data_index di JOIN descendants d ON di.parent_entity_id=d.id",
             )
         }
-    if not data_ids:
+    if not data_roots:
         return pd.DataFrame()
     all_fields = [item["key"] for item in analysis_field_options(path)]
     frame = analysis_frame(path, all_fields)
-    result = frame.loc[frame["id"].isin(data_ids)].drop(
-        columns=["id", "parent_entity_id", "source"], errors="ignore"
-    )
+    result = frame.loc[frame["id"].isin(data_roots)].copy()
+    if include_selected_root:
+        result["_dd_selected_root_id"] = result["id"].map(data_roots)
+    if not include_internal:
+        result = result.drop(columns=["id", "parent_entity_id", "source"], errors="ignore")
     return result.reset_index(drop=True)

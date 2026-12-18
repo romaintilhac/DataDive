@@ -110,7 +110,7 @@ def sanitize_plot_dataframe(frame):
     return result
 
 
-def render_plot_style_controls(key_prefix="plot_style"):
+def render_plot_style_controls(key_prefix="plot_style", additional_controls=None, include_marker_controls=True):
     """Render shared styling controls for Plotly outputs."""
     with st.expander("Plot styling", expanded=False):
         render_section_description("Changes apply automatically to every plot in this session.")
@@ -149,12 +149,14 @@ def render_plot_style_controls(key_prefix="plot_style"):
         tick_label_size = tick_label_col.slider(
             "Tick number size", 8, 24, 11, key=f"{key_prefix}_tick_label_size",
         )
-        st.markdown("**Markers and lines**")
-        edge_col, edge_width_col, marker_size_col, line_width_col = st.columns(4)
-        marker_edge = edge_col.color_picker("Marker edge color", "#202020", key=f"{key_prefix}_marker_edge_v4")
-        marker_edge_width = edge_width_col.slider("Marker edge width", 0, 5, 2, key=f"{key_prefix}_marker_edge_width_v4")
-        marker_size = marker_size_col.slider("Marker size", 3, 18, 10, key=f"{key_prefix}_marker_size_v4")
-        line_width = line_width_col.slider("Line width", 1, 5, 2, key=f"{key_prefix}_line_width")
+        st.markdown("**Lines**")
+        line_width = st.slider("Line width", 1, 5, 2, key=f"{key_prefix}_line_width")
+        if include_marker_controls:
+            st.markdown("**Markers**")
+            edge_col, edge_width_col, marker_size_col = st.columns(3)
+            marker_edge = edge_col.color_picker("Marker edge color", "#202020", key=f"{key_prefix}_marker_edge_v4")
+            marker_edge_width = edge_width_col.slider("Marker edge width", 0, 5, 2, key=f"{key_prefix}_marker_edge_width_v4")
+            marker_size = marker_size_col.slider("Marker size", 3, 18, 10, key=f"{key_prefix}_marker_size_v4")
         st.markdown("**Error bar styling**")
         error_cols = st.columns(3)
         error_color = error_cols[0].color_picker("Error bar color", "#555555", key=f"{key_prefix}_error_color")
@@ -170,7 +172,8 @@ def render_plot_style_controls(key_prefix="plot_style"):
             key=f"{key_prefix}_legend_position",
             help="Place category color and marker captions around the figure.",
         )
-    return {
+        extra_style = additional_controls() if additional_controls else {}
+    style = {
         "font": font, "font_size": font_size, "title_size": title_size,
         "title_alignment": title_alignment, "text_color": text_color,
         "axis_label_size": axis_label_size, "tick_label_size": tick_label_size,
@@ -180,12 +183,17 @@ def render_plot_style_controls(key_prefix="plot_style"):
         "show_major_ticks": show_major_ticks, "show_minor_ticks": show_minor_ticks,
         "major_tick_length": major_tick_length, "major_tick_width": major_tick_width,
         "minor_tick_length": minor_tick_length, "minor_tick_width": minor_tick_width,
-        "marker_edge": marker_edge,
-        "marker_edge_width": marker_edge_width, "marker_size": marker_size,
         "line_width": line_width, "error_color": error_color,
         "error_thickness": error_thickness, "error_cap": error_cap,
         "error_direction": error_direction,
+        **extra_style,
     }
+    if include_marker_controls:
+        style.update({
+            "marker_edge": marker_edge, "marker_edge_width": marker_edge_width,
+            "marker_size": marker_size,
+        })
+    return style
 
 
 def apply_plot_area_ratio(figure, aspect_ratio):
@@ -222,7 +230,7 @@ def render_plot_area_ratio(figure, key_prefix):
     return figure
 
 
-def apply_plot_style(figure, style):
+def apply_plot_style(figure, style, *, include_marker_style=True):
     """Apply the shared typography, axes, grid, and marker style."""
     if not style or not hasattr(figure, "update_layout"):
         return figure
@@ -351,10 +359,10 @@ def apply_plot_style(figure, style):
         # scatter, scatterternary, box, and violin. Apply one shared outline
         # rule wherever a trace exposes a marker so no plot family silently
         # drops the user's edge settings.
-        if getattr(trace, "marker", None) is not None:
+        if include_marker_style and getattr(trace, "marker", None) is not None:
             trace.marker.update(
-                size=style["marker_size"],
-                line={"color": style["marker_edge"], "width": style["marker_edge_width"]},
+                size=style.get("marker_size", 10),
+                line={"color": style.get("marker_edge", "#202020"), "width": style.get("marker_edge_width", 2)},
             )
         if getattr(trace, "type", None) == "scatter":
             trace.line.width = style["line_width"]

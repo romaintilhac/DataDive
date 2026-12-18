@@ -119,7 +119,7 @@ if uploaded_files and len(uploaded_files) > 1:
     if file_info:
         st.subheader("📋 Loaded Files")
         info_df = pd.DataFrame(file_info)
-        st.dataframe(info_df, use_container_width=True)
+        st.dataframe(info_df, width="stretch")
 
     # File combination settings
     if len(files_dict) > 1:
@@ -229,13 +229,13 @@ if uploaded_files and len(uploaded_files) > 1:
                 # File statistics
                 st.subheader("📈 File Statistics")
                 file_stats_df = pd.DataFrame(validation_results['file_stats']).T
-                st.dataframe(file_stats_df, use_container_width=True)
+                st.dataframe(file_stats_df, width="stretch")
 
                 # Overlap matrix
                 if 'overlap_matrix' in validation_results:
                     st.subheader("🔗 Sample Overlap Matrix")
                     overlap_df = pd.DataFrame(validation_results['overlap_matrix'])
-                    st.dataframe(overlap_df, use_container_width=True)
+                    st.dataframe(overlap_df, width="stretch")
 
             else:
                 st.error(validation_results['error'])

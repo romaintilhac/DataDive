@@ -61,6 +61,8 @@ Open **Browse & use data**. The tabs provide these views:
 - **Browse a table** shows one entity level or the Actual data table. Each export has a nearby CSV or Excel choice. Choose **Open … in Edit values** below the table to open a separate copy in DataDive's Edit datasets workflow; saved edits there do not change the GeoPackage.
 - **Create plotting dataset** joins selected measurement fields and parent fields into a flat table for export or the dataset library.
 
+If the database is part of a project, **Project → Workspace → Database navigation** provides a compact project-level route to browse hierarchy records, open children, export tables as CSV or Excel, and add selected records to the dataset library. Use **GeoPackage database** for database creation, imports, structural changes, and full record editing. Project backups include relational databases alongside datasets and saved plots.
+
 Individual cell and record edits use the **Edit values** mode in the dataset workflow. The former separate record-maintenance view is removed to keep browsing and editing in one workflow.
 
 The **Structure & import** card groups hierarchy changes with imports. Its tabs let you edit the hierarchy or import records.
@@ -82,7 +84,7 @@ Use the analysis view to move a selected, flattened slice from the relational da
 
 ## Current scope and future work
 
-The current implementation supports configurable hierarchies, CSV import, record browsing and maintenance, parent-aware analysis views, CSV export, and portable GeoPackage download. Map layers, GPS handling, image attachments, and spatial or image-to-stage coordinate workflows are planned follow-on work; they are not currently provided by this page.
+The current implementation supports configurable hierarchies, CSV and Excel import, record browsing and maintenance, parent-aware analysis views, CSV and Excel table export, and portable GeoPackage download. Map layers, GPS handling, image attachments, and spatial or image-to-stage coordinate workflows are planned follow-on work; they are not currently provided by this page.
 
 Potential future extensions include richer import templates and duplicate checks, controlled vocabularies, linked image management, spatial records for localities and outcrops, advanced query tools, and a multi-user database backend if shared concurrent editing becomes a requirement.
 

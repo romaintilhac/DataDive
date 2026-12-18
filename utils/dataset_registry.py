@@ -353,6 +353,25 @@ def ensure_dataset_registry() -> dict:
     return library
 
 
+def include_builtin_pyrolite_reference_dataset() -> None:
+    """Explicitly add the bundled Pyrolite reference table to a new project."""
+    st.session_state["_pyrolite_reference_seed_attempted"] = True
+    library = ensure_dataset_registry()
+    if PYROLITE_REFERENCE_DATASET_NAME not in library:
+        data, metadata = _shipped_pyrolite_dataset()
+        library[PYROLITE_REFERENCE_DATASET_NAME] = {
+            "data": data,
+            "source": PYROLITE_REFERENCE_DATASET_SOURCE,
+            "filename": "",
+            "metadata_columns": metadata,
+        }
+    removed_defaults = st.session_state.setdefault("removed_default_datasets", [])
+    st.session_state["removed_default_datasets"] = [
+        name for name in removed_defaults if name != PYROLITE_REFERENCE_DATASET_NAME
+    ]
+    activate_main_dataset(PYROLITE_REFERENCE_DATASET_NAME)
+
+
 def is_default_dataset(item: dict | None) -> bool:
     """Whether an entry is a bundled reference dataset that must stay read-only."""
     return isinstance(item, dict) and item.get("source") in {

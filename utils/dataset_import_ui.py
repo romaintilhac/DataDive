@@ -10,6 +10,8 @@ from streamlit.components.v1 import declare_component
 from utils.data_status_ui import render_current_data_status
 from utils.dataset_registry import dataset_display_name, ensure_dataset_registry, is_default_dataset, register_dataset, replace_dataset
 from utils.navigation import render_section_description
+from utils.name_prompt import render_name_prompt, request_name_prompt
+from utils.dataset_library_ui import export_dataset_bytes
 
 _mapping_table = declare_component(
     "datadive_dataset_mapping_table",
@@ -81,31 +83,40 @@ def render_raw_dataset_save(*, source_label=None, excluded_source=None):
         return
 
     st.markdown("**Save raw dataset**")
-    raw_name = st.text_input(
-        "Name raw dataset",
-        value=pending.get("raw_name", pending.get("name", "Imported dataset")),
-        key=f"raw_dataset_name_{hashlib.sha1(signature.encode()).hexdigest()[:10]}",
-    )
+    prompt_id = f"raw_dataset_{hashlib.sha1(signature.encode()).hexdigest()[:10]}"
     if st.button(
         "Save raw dataset to library",
         type="primary",
         key=f"save_raw_dataset_{hashlib.sha1(signature.encode()).hexdigest()[:10]}",
-        use_container_width=True,
+        width="stretch",
     ):
-        actual_name = register_dataset(pending["raw_data"], raw_name, source)
+        request_name_prompt(prompt_id, pending.get("raw_name", pending.get("name", "Imported dataset")))
+
+    def save_raw(actual_name):
+        actual_name = register_dataset(pending["raw_data"], actual_name, source)
         st.session_state.edit_workspace_dataset = actual_name
         st.session_state.main_dataset_selector = actual_name
         pending["raw_dataset_saved_name"] = actual_name
         st.session_state.pending_dataset_import = pending
         saved_frame = ensure_dataset_registry()[actual_name]["data"]
         if not saved_frame.equals(pending["raw_data"]):
-            st.error(f"The saved copy of **{actual_name}** does not match the uploaded data.")
-        else:
-            st.success(f"Saved raw dataset **{actual_name}** · {len(saved_frame):,} rows × {len(saved_frame.columns):,} columns.")
-            st.dataframe(saved_frame.head(20), use_container_width=True, hide_index=True)
+            raise ValueError(f"The saved copy of {actual_name} does not match the uploaded data.")
+        return None
+
+    notice = render_name_prompt(prompt_id, title="Save raw dataset", label="Dataset name", default_name=pending.get("raw_name", pending.get("name", "Imported dataset")), on_submit=save_raw)
+    if notice:
+        st.success(notice)
+        saved = pending.get("raw_dataset_saved_name")
+        if saved in ensure_dataset_registry():
+            st.dataframe(ensure_dataset_registry()[saved]["data"].head(20), width="stretch", hide_index=True)
 
 
-def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_save=False):
+def render_dataset_import_mapping(
+    source_name=None, *, show_title=True, defer_save=False, source_frame=None,
+    source_metadata_columns=None, source_label=None, source_signature=None,
+    inline_save_name=False, forced_metadata_columns=None, forced_data_columns=None,
+    columns_after_sample=None, hide_role_candidates=None,
+):
     """Map any library dataset's columns and save a separately named mapped copy."""
     success_message = st.session_state.pop("dataset_import_success_message", None)
     if success_message:
@@ -113,50 +124,67 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
     if show_title:
         st.header("Map dataset columns")
     library = ensure_dataset_registry()
-    pending_upload = st.session_state.get("pending_dataset_import")
-    has_pending_upload = isinstance(pending_upload, dict) and pending_upload.get("library_source_name") is None
-    names = (["Current upload"] if has_pending_upload else []) + list(library)
-    if not names:
-        st.info("No datasets are available to map yet. Import a file or save online search results first.")
-        return
-    if source_name is None:
-        current_source = st.session_state.get("mapping_source_dataset")
-        if current_source not in names:
-            current_source = names[0]
-            st.session_state["mapping_source_dataset"] = current_source
-        source_name = st.selectbox(
-            "Dataset to map", names, index=names.index(current_source), key="mapping_source_dataset",
-            format_func=lambda name: dataset_display_name(name, library) if name in library else name,
-        )
-    elif source_name not in names:
-        st.info("Select an available dataset to map.")
-        return
-    if source_name != "Current upload" and is_default_dataset(library.get(source_name)):
-        st.info("Bundled default datasets are read-only. Duplicate this dataset in the library to map an editable copy.")
-        return
-    pending = st.session_state.get("pending_dataset_import")
-    if source_name == "Current upload":
-        source_frame = pending["raw_data"].copy()
-        source_metadata_columns = set()
-    else:
-        source_frame = library[source_name]["data"].copy()
-        source_metadata_columns = set(library[source_name].get("metadata_columns", []))
-    if source_name == "Current upload":
-        pass
-    elif not isinstance(pending, dict) or pending.get("library_source_name") != source_name:
+    direct_source = isinstance(source_frame, pd.DataFrame)
+    if direct_source:
+        source_name = source_name or "Incoming dataset"
+        source_frame = source_frame.copy()
+        source_metadata_columns = set(source_metadata_columns or [])
+        signature = source_signature or hashlib.sha1(
+            (str(source_name) + source_frame.to_csv(index=False)).encode("utf-8")
+        ).hexdigest()
         pending = {
-            "data": prepare_imported_dataframe(source_frame), "raw_data": source_frame.copy(),
+            "data": source_frame.copy(), "raw_data": source_frame.copy(),
             "name": source_name, "raw_name": source_name,
-            "source": library[source_name].get("filename", source_name),
-            "signature": hashlib.sha1((source_name + source_frame.to_csv(index=False)).encode("utf-8")).hexdigest(),
-            "library_source_name": source_name,
+            "source": source_label or source_name, "signature": signature,
         }
-        st.session_state.pending_dataset_import = pending
+    else:
+        pending_upload = st.session_state.get("pending_dataset_import")
+        has_pending_upload = isinstance(pending_upload, dict) and pending_upload.get("library_source_name") is None
+        names = (["Current upload"] if has_pending_upload else []) + list(library)
+        if not names:
+            st.info("No datasets are available to map yet. Import a file or save online search results first.")
+            return
+        if source_name is None:
+            current_source = st.session_state.get("mapping_source_dataset")
+            if current_source not in names:
+                current_source = names[0]
+                st.session_state["mapping_source_dataset"] = current_source
+            source_name = st.selectbox(
+                "Dataset to map", names, index=names.index(current_source), key="mapping_source_dataset",
+                format_func=lambda name: dataset_display_name(name, library) if name in library else name,
+            )
+        elif source_name not in names:
+            st.info("Select an available dataset to map.")
+            return
+        if source_name != "Current upload" and is_default_dataset(library.get(source_name)):
+            st.info("Bundled default datasets are read-only. Duplicate this dataset in the library to map an editable copy.")
+            return
+        pending = st.session_state.get("pending_dataset_import")
+        if source_name == "Current upload":
+            source_frame = pending["raw_data"].copy()
+            source_metadata_columns = set()
+        else:
+            source_frame = library[source_name]["data"].copy()
+            source_metadata_columns = set(library[source_name].get("metadata_columns", []))
+        if source_name != "Current upload" and (
+            not isinstance(pending, dict) or pending.get("library_source_name") != source_name
+        ):
+            pending = {
+                "data": prepare_imported_dataframe(source_frame), "raw_data": source_frame.copy(),
+                "name": source_name, "raw_name": source_name,
+                "source": library[source_name].get("filename", source_name),
+                "signature": hashlib.sha1((source_name + source_frame.to_csv(index=False)).encode("utf-8")).hexdigest(),
+                "library_source_name": source_name,
+            }
+            st.session_state.pending_dataset_import = pending
     if not isinstance(pending, dict) or not isinstance(pending.get("data"), pd.DataFrame):
         st.info("Save a raw dataset in File upload or Online search first; it will be available to map here.")
         return
     frame = pending["data"].copy()
     columns = list(frame.columns)
+    forced_metadata_columns = set(forced_metadata_columns or []) & set(columns)
+    forced_data_columns = set(forced_data_columns or []) & set(columns)
+    hidden_role_candidates = set(hide_role_candidates or []) & set(columns)
     if not columns:
         st.error("The incoming dataset has no columns to map.")
         return
@@ -169,18 +197,14 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
     st.write(f"**{pending.get('name', 'Imported dataset')}** · {pending.get('source', '')} · {len(frame):,} rows × {len(columns):,} columns")
     mapping_table_placeholder = st.empty()
 
-    sample_columns = [column for column in columns if column in source_metadata_columns]
     sample_aliases = {"sample", "samplename", "sampleid", "samplenum", "samplenumber", "specimen", "specimenid", "igsn"}
-    if "Sample" in columns and any(
-        "".join(character for character in str(column).casefold() if character.isalnum()) in sample_aliases
-        for column in source_metadata_columns
-    ):
-        sample_columns = list(dict.fromkeys([*sample_columns, "Sample"]))
+    # Any incoming field can serve as an identifier, including numeric IDs or
+    # columns whose names do not use a familiar sample/specimen label.
+    sample_columns = list(columns)
     sample_options = ["None"] + sample_columns
-    sample_guess = next(
-        (name for name in sample_columns if _normalize(name) in sample_aliases),
-        None,
-    )
+    sample_guess = next((name for name in sample_columns if _normalize(name) in sample_aliases), None)
+    if sample_guess is None:
+        sample_guess = next((name for name in sample_columns if any(_normalize(name).endswith(alias) for alias in sample_aliases)), None)
     st.markdown("**Sample identifier**")
     sample_column = st.selectbox(
         "Sample identifier",
@@ -190,18 +214,43 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
         label_visibility="collapsed",
     )
 
-    metadata_candidates = [column for column in columns if column != sample_column and column != "None"]
+    if columns_after_sample:
+        prioritized_sources = [
+            column for column in columns_after_sample
+            if column in columns and column != sample_column
+        ]
+        leading_sources = [sample_column] if sample_column != "None" else []
+        leading_sources.extend(column for column in prioritized_sources if column not in leading_sources)
+        leading_sources.extend(column for column in columns if column not in leading_sources)
+        frame = frame[leading_sources].copy()
+        columns = list(frame.columns)
+
+    metadata_candidates = [
+        column for column in columns
+        if column != sample_column and column != "None" and column not in hidden_role_candidates
+    ]
     metadata_defaults = [
         column for column in metadata_candidates
-        if not pd.api.types.is_numeric_dtype(frame[column])
+        if column in forced_metadata_columns
+        or (column not in forced_data_columns and not pd.api.types.is_numeric_dtype(frame[column]))
     ]
     st.markdown("**Columns to keep as metadata**")
     metadata_key = f"dataset_metadata_cols_{token}_{hashlib.sha1(str(sample_column).encode()).hexdigest()[:6]}"
     saved_metadata = st.session_state.get(metadata_key)
-    selected_metadata = (
+    selected_metadata_base = (
         [column for column in saved_metadata if column in metadata_candidates]
         if isinstance(saved_metadata, list) else metadata_defaults
     )
+    if (
+        isinstance(saved_metadata, list)
+        and not selected_metadata_base
+        and any(column in hidden_role_candidates for column in saved_metadata)
+    ):
+        selected_metadata_base = metadata_defaults
+    fixed_metadata_columns = [
+        column for column in forced_metadata_columns if column != sample_column
+    ]
+    selected_metadata = list(dict.fromkeys([*selected_metadata_base, *fixed_metadata_columns]))
     metadata_value = _role_chips(
         items=metadata_candidates,
         selected=selected_metadata,
@@ -209,25 +258,38 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
         default=selected_metadata,
         key=metadata_key,
     )
-    metadata_columns = (
+    selected_metadata_columns = (
         [column for column in metadata_value if column in metadata_candidates]
         if isinstance(metadata_value, list) else selected_metadata
     )
+    metadata_columns = list(dict.fromkeys([*selected_metadata_columns, *fixed_metadata_columns]))
     variable_candidates = [
         column for column in columns
-        if column != sample_column and column != "None" and column not in metadata_columns
+        if column != sample_column and column != "None"
+        and column not in metadata_columns and column not in hidden_role_candidates
     ]
     numeric_defaults = [
         column for column in variable_candidates
-        if pd.api.types.is_numeric_dtype(frame[column])
+        if column in forced_data_columns
+        or (column not in forced_metadata_columns and pd.api.types.is_numeric_dtype(frame[column]))
     ]
     st.markdown("**Columns to keep as data**")
     variable_key = f"dataset_variable_cols_{token}_{hashlib.sha1(repr(tuple(metadata_columns)).encode()).hexdigest()[:6]}"
     saved_variables = st.session_state.get(variable_key)
-    selected_variables = (
+    selected_variables_base = (
         [column for column in saved_variables if column in variable_candidates]
         if isinstance(saved_variables, list) else numeric_defaults
     )
+    if (
+        isinstance(saved_variables, list)
+        and not selected_variables_base
+        and any(column in hidden_role_candidates for column in saved_variables)
+    ):
+        selected_variables_base = numeric_defaults
+    fixed_data_columns = [
+        column for column in forced_data_columns if column != sample_column
+    ]
+    selected_variables = list(dict.fromkeys([*selected_variables_base, *fixed_data_columns]))
     variable_value = _role_chips(
         items=variable_candidates,
         selected=selected_variables,
@@ -235,10 +297,11 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
         default=selected_variables,
         key=variable_key,
     )
-    variable_columns = (
+    selected_variable_columns = (
         [column for column in variable_value if column in variable_candidates]
         if isinstance(variable_value, list) else selected_variables
     )
+    variable_columns = list(dict.fromkeys([*selected_variable_columns, *fixed_data_columns]))
 
     default_names = {}
     for column in columns:
@@ -282,6 +345,7 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
             "type": detected_type,
             "role": role,
             "role_label": role_labels[role],
+            "hierarchy_added": column in set(columns_after_sample or []),
         })
     preview_rows = []
     for row in frame.head(8).itertuples(index=False, name=None):
@@ -311,6 +375,11 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
     variable_renames = {
         column: mapped_name(column) for column in variable_columns
     }
+    mapping_customized = (
+        set(metadata_columns) != set(metadata_defaults).union(fixed_metadata_columns)
+        or set(variable_columns) != set(numeric_defaults).union(fixed_data_columns)
+        or any(mapped_name(column) != default_names[column] for column in columns)
+    )
 
     all_targets = list(variable_renames.values()) + list(metadata_renames.values())
     if sample_column != "None":
@@ -322,11 +391,14 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
     if duplicate_targets:
         st.error(f"More than one column maps to the same output name: {', '.join(duplicate_targets)}. Rename one of them to continue.")
 
-    retained_sources = []
-    if sample_column != "None":
-        retained_sources.append(sample_column)
-    retained_sources.extend(metadata_columns)
-    retained_sources.extend(variable_columns)
+    prioritized_sources = [
+        column for column in (columns_after_sample or [])
+        if column in metadata_columns or column in variable_columns
+    ]
+    retained_sources = [sample_column] if sample_column != "None" else []
+    retained_sources.extend(column for column in prioritized_sources if column not in retained_sources)
+    retained_sources.extend(column for column in metadata_columns if column not in retained_sources)
+    retained_sources.extend(column for column in variable_columns if column not in retained_sources)
     output = frame[list(dict.fromkeys(retained_sources))].copy()
     rename_map = {**metadata_renames, **variable_renames}
     if sample_column != "None":
@@ -354,6 +426,8 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
             "valid": not duplicate_targets and not blank_targets and numeric_valid and bool(retained_sources),
             "errors": duplicate_targets + blank_targets,
             "operation": "mapped",
+            "source_to_output": rename_map,
+            "customized": mapping_customized,
         }
 
     render_current_data_status(output)
@@ -361,22 +435,25 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
         preview_output = make_unique_column_names(output)
         if duplicate_targets:
             st.caption("Preview headers have temporary suffixes because multiple source columns currently map to the same output name. Resolve the mapping warnings above before saving.")
-        st.dataframe(preview_output.head(30), use_container_width=True, hide_index=True)
+        st.dataframe(preview_output.head(30), width="stretch", hide_index=True)
 
     st.markdown("**Save mapping result**")
-    save_mode = st.radio(
-        "Save mapping result",
-        ["Save as a new dataset", "Replace source dataset"],
-        horizontal=True,
-        label_visibility="collapsed",
-        key=f"dataset_mapping_save_mode_{token}",
-    )
+    if direct_source or inline_save_name:
+        save_mode = "Save as a new dataset"
+    else:
+        save_mode = st.radio(
+            "Save mapping result",
+            ["Save as a new dataset", "Replace source dataset"],
+            horizontal=True,
+            label_visibility="collapsed",
+            key=f"dataset_mapping_save_mode_{token}",
+        )
     confirmed_replace = save_mode == "Save as a new dataset"
+    default_mapped_name = pending.get("mapped_name", f"{pending.get('name', 'Imported dataset')} (mapped)")
     if save_mode == "Save as a new dataset":
-        dataset_name = st.text_input(
-            "Name this mapped dataset",
-            value=pending.get("mapped_name", f"{pending.get('name', 'Imported dataset')} (mapped)"),
-            key=f"dataset_import_name_{token}",
+        dataset_name = (
+            st.text_input("Dataset name", value=default_mapped_name, key=f"inline_mapped_dataset_name_{token}")
+            if inline_save_name else default_mapped_name
         )
     else:
         dataset_name = source_name
@@ -388,34 +465,41 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
 
     download_col, save_col = st.columns(2)
     with download_col:
-        st.download_button(
-            "Download mapped dataset",
-            output.to_csv(index=False).encode("utf-8"),
-            file_name=f"{dataset_name.strip().replace(' ', '_') or 'mapped_dataset'}.csv",
-            mime="text/csv",
-            key=f"download_mapped_dataset_{token}",
-            use_container_width=True,
-            disabled=bool(duplicate_targets) or bool(blank_targets) or not numeric_valid or not retained_sources,
-        )
+        with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
+            export_format = st.selectbox(
+                "Export format", ["CSV", "Excel"],
+                key=f"mapped_export_format_{token}", label_visibility="collapsed", width=110,
+            )
+            export_data, export_ext, export_mime = export_dataset_bytes(output, export_format)
+            st.download_button(
+                "Export",
+                export_data,
+                file_name=f"{dataset_name.strip().replace(' ', '_') or 'mapped_dataset'}.{export_ext}",
+                mime=export_mime,
+                key=f"download_mapped_dataset_{token}",
+                width=110,
+                disabled=bool(duplicate_targets) or bool(blank_targets) or not numeric_valid or not retained_sources,
+            )
     with save_col:
         save_clicked = st.button(
             "Add mapped dataset to library" if save_mode == "Save as a new dataset" else "Replace source dataset",
             type="primary",
-            use_container_width=True,
+            width="stretch",
             key=f"commit_dataset_import_{token}",
             disabled=(
                 bool(duplicate_targets) or bool(blank_targets) or not numeric_valid
-                or not retained_sources or not confirmed_replace or not dataset_name.strip()
+                or not retained_sources or not confirmed_replace
             ),
         )
-    if save_clicked:
+    prompt_id = f"mapped_dataset_{token}"
+    def _save_mapped_dataset(name):
         mapped_metadata = [metadata_renames[column] for column in metadata_columns]
         if sample_column != "None":
             mapped_metadata.append("Sample")
         if save_mode == "Save as a new dataset":
             actual_name = register_dataset(
                 output,
-                dataset_name,
+                name,
                 pending.get("source", ""),
                 metadata_columns=mapped_metadata,
             )
@@ -436,3 +520,16 @@ def render_dataset_import_mapping(source_name=None, *, show_title=True, defer_sa
         )
         st.session_state.pop("pending_dataset_import", None)
         st.rerun()
+
+    if save_clicked:
+        if save_mode == "Save as a new dataset":
+            if inline_save_name:
+                _save_mapped_dataset(dataset_name)
+            else:
+                request_name_prompt(prompt_id, default_mapped_name)
+        else:
+            _save_mapped_dataset(source_name)
+
+    notice = render_name_prompt(prompt_id, title="Save mapped dataset", label="Dataset name", default_name=default_mapped_name, on_submit=_save_mapped_dataset)
+    if notice:
+        st.success(notice)

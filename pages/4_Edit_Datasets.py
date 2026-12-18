@@ -16,9 +16,16 @@ from utils.dataset_registry import (
     replace_dataset,
 )
 from utils.relational_database import levels as relational_levels
-from utils.relational_database import update_data_row, update_entity
+from utils.relational_database import (
+    all_entities_frame,
+    analysis_field_options,
+    analysis_frame,
+    update_data_row,
+    update_entity,
+)
 from utils.data_status_ui import render_current_data_status
 from utils.edit_calculation_ui import render_edit_calculations
+from utils.name_prompt import render_name_prompt, request_name_prompt
 
 render_sidebar_navigation()
 st.markdown(
@@ -36,6 +43,15 @@ def _activate_edit_selection_as_main():
         st.session_state.main_dataset_selector = selected
 
 
+def _relational_context_for(dataset_name):
+    contexts = st.session_state.get("relational_edit_contexts", {})
+    context = contexts.get(dataset_name) if isinstance(contexts, dict) else None
+    if not isinstance(context, dict):
+        candidate = st.session_state.get("relational_edit_context", {})
+        context = candidate if isinstance(candidate, dict) and candidate.get("dataset_name") == dataset_name else {}
+    return context
+
+
 def _render_edit_result_save(result, source_name):
     """Show one final preview and one save/download control for the edit workflow."""
     if not isinstance(result, dict) or not isinstance(result.get("data"), pd.DataFrame):
@@ -43,12 +59,13 @@ def _render_edit_result_save(result, source_name):
     result_frame = result["data"]
     metadata = result.get("metadata_columns", [])
     valid = result.get("valid", True)
+    relational_context = _relational_context_for(source_name)
     st.divider()
     st.subheader("📋 Preview and save")
     st.caption(f"Working result · {len(result_frame):,} rows × {len(result_frame.columns):,} columns")
     render_current_data_status(result_frame)
     with st.expander("Preview working dataset", expanded=True):
-        st.dataframe(make_unique_column_names(result_frame).head(30), use_container_width=True, hide_index=True)
+        st.dataframe(make_unique_column_names(result_frame).head(30), width="stretch", hide_index=True)
     if not valid:
         st.warning("Resolve the mapping issues above before saving this result.")
     can_replace = (
@@ -62,42 +79,56 @@ def _render_edit_result_save(result, source_name):
     if save_mode == "Save as a new dataset":
         suffix = result.get("operation", "edited")
         suggested_name = f"{source_name} ({suffix})"
-        output_name = st.text_input("Name dataset", value=suggested_name, key=f"edit_result_name_{source_name}_{suffix}")
+        output_name = suggested_name
     else:
         output_name = source_name
         st.warning(f"This replaces **{source_name}** in the library.")
         confirmed = st.checkbox(f"Replace {source_name}", key=f"confirm_edit_replace_{source_name}")
     download_col, save_col = st.columns(2)
     with download_col:
-        export_format = st.selectbox(
-            "Export format", ["CSV", "Excel"], key=f"edit_export_format_{source_name}",
-            label_visibility="collapsed",
-        )
-        export_data, export_ext, export_mime = export_dataset_bytes(result_frame, export_format)
-        st.download_button(
-            "Export", export_data, f"{output_name}.{export_ext}", export_mime,
-            key=f"download_edit_result_{source_name}",
-            use_container_width=True,
-        )
+        with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
+            export_format = st.selectbox(
+                "Export format", ["CSV", "Excel"], key=f"edit_export_format_{source_name}",
+                label_visibility="collapsed", width=110,
+            )
+            export_data, export_ext, export_mime = export_dataset_bytes(result_frame, export_format)
+            st.download_button(
+                "Export", export_data, f"{output_name}.{export_ext}", export_mime,
+                key=f"download_edit_result_{source_name}",
+                width=110,
+            )
     with save_col:
         with st.container(key="edit-result-add-to-library"):
             if st.button(
                 "Replace dataset" if save_mode == "Replace selected dataset" else "Add to library",
                 type="primary", key=f"save_edit_result_{source_name}",
-                use_container_width=True, disabled=not valid or not output_name.strip()
+                width="stretch", disabled=not valid
                 or (save_mode == "Replace selected dataset" and not confirmed),
             ):
-                if save_mode == "Replace selected dataset":
-                    saved_name = replace_dataset(source_name, result_frame, metadata_columns=metadata)
+                if save_mode == "Save as a new dataset":
+                    request_name_prompt(f"edit_result_{source_name}_{suffix}", suggested_name)
                 else:
-                    saved_name = register_dataset(result_frame, output_name, result.get("source", ""), metadata_columns=metadata)
-                # The dataset selectbox has already been instantiated this run.
-                # Queue its new value for the next run, before the widget is created.
-                st.session_state["_pending_edit_workspace_dataset"] = saved_name
-                activate_main_dataset(saved_name)
-                st.session_state.main_dataset_selector = saved_name
-                st.success(f"Saved **{saved_name}** · {len(result_frame):,} rows × {len(result_frame.columns):,} columns.")
-                st.rerun()
+                    saved_name = replace_dataset(source_name, result_frame, metadata_columns=metadata)
+                    if relational_context:
+                        copied_context = {**relational_context, "dataset_name": saved_name}
+                        st.session_state.setdefault("relational_edit_contexts", {})[saved_name] = copied_context
+                    st.success(f"Saved **{saved_name}** · {len(result_frame):,} rows × {len(result_frame.columns):,} columns.")
+                    st.rerun()
+
+    if save_mode == "Save as a new dataset":
+        prompt_id = f"edit_result_{source_name}_{suffix}"
+        def save_edit_result(name):
+            saved_name = register_dataset(result_frame, name, result.get("source", ""), metadata_columns=metadata)
+            if relational_context:
+                copied_context = {**relational_context, "dataset_name": saved_name}
+                st.session_state.setdefault("relational_edit_contexts", {})[saved_name] = copied_context
+            st.session_state["_pending_edit_workspace_dataset"] = saved_name
+            activate_main_dataset(saved_name)
+            st.session_state.main_dataset_selector = saved_name
+            return f"Saved **{saved_name}** · {len(result_frame):,} rows × {len(result_frame.columns):,} columns."
+        notice = render_name_prompt(prompt_id, title="Save edited dataset", label="Dataset name", default_name=suggested_name, on_submit=save_edit_result)
+        if notice:
+            st.success(notice)
 
 
 def _parse_relational_editor_value(value, series):
@@ -168,7 +199,7 @@ def _render_individual_relational_record_editor(dataset_name, context):
                 value="" if pd.isna(value) else str(value),
                 key=f"relational_record_value_{hash(dataset_name)}_{selected_id}_{column}",
             )
-        submitted = st.form_submit_button("Save record to GeoPackage", type="primary", use_container_width=True)
+        submitted = st.form_submit_button("Save record to GeoPackage", type="primary", width="stretch")
 
     if submitted:
         try:
@@ -206,6 +237,113 @@ def _render_individual_relational_record_editor(dataset_name, context):
         except Exception as exc:
             st.error(f"Could not save this record: {exc}")
 
+
+def _render_relational_remap_columns(dataset_name, item, context):
+    """Offer columns from related GeoPackage levels in the remapping workflow."""
+    database_path = context.get("database_path")
+    record_type = context.get("record_type")
+    record_ids = [int(value) for value in context.get("record_ids", [])]
+    if not database_path or not record_ids or record_type not in {"entity", "data"}:
+        return render_dataset_import_mapping(dataset_name, show_title=False, defer_save=True)
+
+    configured_levels = relational_levels(database_path)
+    level_by_id = {level["id"]: level for level in configured_levels}
+    if record_type == "entity":
+        current_level = level_by_id.get(context.get("level_id"))
+        related_level_ids = {
+            level["id"] for level in configured_levels
+            if current_level and level["position"] < current_level["position"]
+        }
+        related_description = "parent levels"
+    else:
+        related_level_ids = set(level_by_id)
+        related_description = "linked hierarchy levels"
+
+    field_options = [
+        option for option in analysis_field_options(database_path)
+        if option.get("scope") != "data" and option.get("level_id") in related_level_ids
+    ]
+    base_frame = item.get("data", pd.DataFrame()).copy()
+    if "id" not in base_frame.columns:
+        return render_dataset_import_mapping(dataset_name, show_title=False, defer_save=True)
+    existing_columns = set(str(column) for column in base_frame.columns)
+    field_options = [option for option in field_options if option["label"] not in existing_columns]
+    if not field_options:
+        st.caption("No additional linked hierarchy columns are available for this selection.")
+        return render_dataset_import_mapping(dataset_name, show_title=False, defer_save=True)
+
+    st.markdown("**Import columns from related GeoPackage levels**")
+    st.caption(f"Choose {related_description} to add to this mapping. The selected fields will be available alongside the current dataset columns.")
+    field_labels = [option["label"] for option in field_options]
+    selection_key = f"relational_remap_fields_{hashlib.sha1(dataset_name.encode()).hexdigest()[:10]}"
+    selected_labels = st.multiselect(
+        "Related level columns", field_labels, key=selection_key,
+        placeholder="Select related hierarchy columns",
+    )
+
+    source_frame = base_frame.copy()
+    if selected_labels:
+        selected_options = [option for option in field_options if option["label"] in selected_labels]
+        if record_type == "data":
+            related_frame = analysis_frame(
+                database_path, [option["key"] for option in selected_options],
+            )
+            if "id" in related_frame.columns:
+                related_frame = related_frame.loc[related_frame["id"].isin(record_ids)]
+                related_lookup = related_frame.drop_duplicates("id").set_index("id")
+                for option in selected_options:
+                    if option["label"] in related_lookup.columns:
+                        source_frame[option["label"]] = source_frame["id"].map(related_lookup[option["label"]])
+        else:
+            entities = all_entities_frame(database_path)
+            if entities.empty or "id" not in entities.columns:
+                return render_dataset_import_mapping(dataset_name, show_title=False, defer_save=True)
+            entity_lookup = entities.set_index("id")
+            entity_rows = []
+            for entity_id in source_frame.get("id", pd.Series(dtype=int)).tolist():
+                values = {}
+                try:
+                    current = entity_lookup.loc[int(entity_id)]
+                except KeyError:
+                    current = None
+                visited = set()
+                while current is not None:
+                    parent_id = current.get("parent_id")
+                    if pd.isna(parent_id) or int(parent_id) in visited:
+                        break
+                    visited.add(int(parent_id))
+                    try:
+                        parent = entity_lookup.loc[int(parent_id)]
+                    except KeyError:
+                        break
+                    parent_level_id = parent.get("level_id")
+                    for option in selected_options:
+                        if option.get("level_id") != parent_level_id:
+                            continue
+                        if option.get("scope") == "name":
+                            values[option["label"]] = parent.get("display_name")
+                        elif option["label"] in parent.index:
+                            values[option["label"]] = parent.get(option["label"])
+                    current = parent
+                entity_rows.append(values)
+            related_frame = pd.DataFrame(entity_rows, index=source_frame.index)
+            for option in selected_options:
+                if option["label"] in related_frame:
+                    source_frame[option["label"]] = related_frame[option["label"]]
+
+    source_metadata = set(item.get("metadata_columns", []))
+    signature = hashlib.sha1(
+        (dataset_name + repr(tuple(selected_labels)) + str(context.get("level_id"))).encode("utf-8")
+    ).hexdigest()
+    return render_dataset_import_mapping(
+        source_name=dataset_name,
+        source_frame=source_frame,
+        source_metadata_columns=source_metadata,
+        source_label=item.get("filename", dataset_name),
+        source_signature=signature,
+        show_title=False,
+        defer_save=True,
+    )
 st.title("✏️ Edit datasets")
 render_page_intro("Choose a dataset to map columns, edit values, clean data, calculate variables, or query rows. Save results as a new dataset or replace the source.")
 
@@ -237,14 +375,14 @@ if edit_options:
         add_col, back_col = st.columns(2)
         with add_col:
             with st.container(key="edit-add-dataset"):
-                if st.button("＋ Add dataset / GeoPackage", key="edit_add_dataset_from_read_only", type="primary", use_container_width=True):
+                if st.button("＋ Add dataset / GeoPackage", key="edit_add_dataset_from_read_only", type="primary", width="stretch"):
                     st.session_state.manage_open_section = "import"
                     st.session_state.library_persistence_mode = None
                     st.switch_page("pages/3_Database_Handling.py")
         with back_col:
-            if st.button("← Back to Manage Library", key="edit_read_only_back_to_library", use_container_width=True):
+            if st.button("← Back to Project workspace", key="edit_read_only_back_to_library", width="stretch"):
                 st.session_state.manage_open_section = None
-                st.switch_page("pages/3_Database_Handling.py")
+                st.switch_page("pages/12_Project.py")
     else:
         mode_options = [
             ("Map", "🧭 Map columns"),
@@ -261,17 +399,25 @@ if edit_options:
                     if st.button(
                         label, key=f"manage_edit_mode_{mode}",
                         type="primary" if active_mode == mode else "secondary",
-                        use_container_width=True,
+                        width="stretch",
                     ):
                         st.session_state.manage_edit_mode = mode
                         st.rerun()
         result = None
         if active_mode == "Map":
             st.subheader("🧭 Map columns")
-            result = render_dataset_import_mapping(selected_edit_dataset, show_title=False, defer_save=True)
+            relational_context = _relational_context_for(selected_edit_dataset)
+            if relational_context:
+                result = _render_relational_remap_columns(
+                    selected_edit_dataset,
+                    edit_library.get(selected_edit_dataset, {}),
+                    relational_context,
+                )
+            else:
+                result = render_dataset_import_mapping(selected_edit_dataset, show_title=False, defer_save=True)
         elif active_mode == "Edit":
-            relational_context = st.session_state.get("relational_edit_context", {})
-            if relational_context.get("dataset_name") == selected_edit_dataset:
+            relational_context = _relational_context_for(selected_edit_dataset)
+            if relational_context:
                 edit_view = st.radio(
                     "Edit values as",
                     ["Spreadsheet", "One record at a time"],
@@ -419,5 +565,5 @@ if edit_options:
 else:
     st.info("Import a dataset before mapping or editing it.")
 
-if not (edit_options and read_only_default) and st.button("← Back to Manage Library", key="edit_datasets_back_to_library"):
-    st.switch_page("pages/3_Database_Handling.py")
+if not (edit_options and read_only_default) and st.button("← Back to Project workspace", key="edit_datasets_back_to_library"):
+    st.switch_page("pages/12_Project.py")

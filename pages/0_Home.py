@@ -182,21 +182,21 @@ project_col, database_col, plots_col = st.columns(3, gap="medium")
 with project_col:
     with st.container(key="home-project-card", border=True):
         st.markdown('<div class="home-card-title">📁 Project workspace</div>', unsafe_allow_html=True)
-        st.markdown('<div class="home-card-copy">Create a fresh workspace, or save and load a project backup containing your dataset library and saved plots.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="home-card-copy">Create a fresh workspace, or save and load a project backup containing your datasets and saved plots.</div>', unsafe_allow_html=True)
         with st.container(key="home-card-cta-project"):
             st.page_link("pages/12_Project.py", label="Open project workspace →")
 with database_col:
     with st.container(key="home-database-card", border=True):
-        st.markdown('<div class="home-card-title">🗃️ GeoPackage database</div>', unsafe_allow_html=True)
+        st.markdown('<div class="home-card-title">📊 Create a dataset or database</div>', unsafe_allow_html=True)
         render_powered_badge("🗃️ GeoPackage powered", "https://www.geopackage.org/", "geopackage")
-        st.markdown('<div class="home-card-copy">Create and manage a relational database, browse records, and prepare data for analysis.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="home-card-copy">Save a data table as a dataset. Add hierarchy levels to create a linked GeoPackage database.</div>', unsafe_allow_html=True)
         with st.container(key="home-card-cta-database"):
-            st.page_link("pages/11_Relational_Database.py", label="Create or open GeoPackage →")
+            st.page_link("pages/11_Relational_Database.py", label="Create or open →")
 with plots_col:
     with st.container(key="home-figures-card", border=True):
         st.markdown('<div class="home-card-title">📊 Create figures</div>', unsafe_allow_html=True)
         render_powered_badge("🧪 Pyrolite enhanced", "https://pyrolite.readthedocs.io/", "pyrolite")
-        st.markdown('<div class="home-card-copy">Build plots and diagrams from datasets in your library.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="home-card-copy">Build plots and diagrams from datasets in your project.</div>', unsafe_allow_html=True)
         with st.container(key="home-card-cta-figures"):
             st.page_link("pages/7_Visualizations.py", label="Open visualizations →")
 
@@ -205,14 +205,12 @@ if is_ephemeral_hosted_mode():
     with st.expander("About this hosted session"):
         st.write(
             "Uploads are processed in an isolated app session and are not saved to the shared "
-            "server library or workspace. Download a backup to keep your work. For persistent "
+            "shared files. Download a project backup to keep your work. For persistent "
             "local saves and sensitive data, run DataDive on your own computer."
         )
 else:
     with st.expander("About local data storage"):
         st.write(
-            "Uploaded files and analysis stay on your computer. Your dataset library and plot "
+            "Uploaded files and analysis stay on your computer. Your project datasets and plot "
             "workspace can be saved there for future sessions."
         )
-
-st.caption("Created by [Romain Tilhac](https://romaintilhac.github.io) · [DataDive on GitHub](https://github.com/romaintilhac/DataDive)")

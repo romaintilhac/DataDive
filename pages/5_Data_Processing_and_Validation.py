@@ -14,10 +14,11 @@ from utils.dataset_registry import (
     replace_dataset,
 )
 from utils.data_status_ui import render_current_data_status
-from utils.dataset_library_ui import render_dataset_library
+from utils.dataset_library_ui import export_dataset_bytes, render_dataset_library
 from utils.navigation import render_page_intro, render_section_description, render_sidebar_navigation
 from utils.pyrolite_integration import PyroliteAnalyzer
 from utils.quality_checks import build_quality_flags
+from utils.name_prompt import render_name_prompt, request_name_prompt
 
 
 render_sidebar_navigation()
@@ -151,11 +152,18 @@ with st.expander("Optional data quality review · flags only", expanded=False):
             st.success("No selected checks produced flags. This does not certify the dataset as error-free.")
         else:
             st.warning(f"{len(flags):,} review flag(s) across {flags['Row'].nunique():,} row(s). Original data is unchanged.")
-            st.dataframe(flags, use_container_width=True, hide_index=True)
-            st.download_button(
-                "Download flags as CSV", flags.to_csv(index=False).encode("utf-8"),
-                file_name="datadive_quality_flags.csv", mime="text/csv", key="download_qc_flags",
-            )
+            st.dataframe(flags, width="stretch", hide_index=True)
+            with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
+                flags_export_format = st.selectbox(
+                    "Export format", ["CSV", "Excel"], key="quality_flags_export_format",
+                    label_visibility="collapsed", width=110,
+                )
+                flags_data, flags_ext, flags_mime = export_dataset_bytes(flags, flags_export_format)
+                st.download_button(
+                    "Export", flags_data,
+                    file_name=f"datadive_quality_flags.{flags_ext}", mime=flags_mime,
+                    key="download_qc_flags", width=110,
+                )
     elif report and report.get("dataset") == selected_name:
         st.info("The working data row count changed after this report. Run the selected checks again to refresh the flags.")
 
@@ -505,7 +513,7 @@ processed_df = (
 st.divider()
 render_current_data_status(processed_df)
 with st.expander("Preview current working dataset", expanded=True):
-    st.dataframe(processed_df.head(30), use_container_width=True, hide_index=True)
+    st.dataframe(processed_df.head(30), width="stretch", hide_index=True)
 
 if has_working_result:
     st.subheader("Save working result")
@@ -515,11 +523,8 @@ if has_working_result:
         horizontal=True, key=f"processing_save_mode_{source_token}",
     )
     if save_mode == "A new dataset":
-        output_name = st.text_input(
-            "New dataset name", value=f"{selected_name} (processed)",
-            key=f"processed_dataset_name_{source_token}",
-        )
-        confirmed = bool(output_name.strip())
+        output_name = f"{selected_name} (processed)"
+        confirmed = True
     else:
         st.warning(f"This replaces **{selected_name}** in the shared library.")
         confirmed = st.checkbox(
@@ -530,29 +535,39 @@ if has_working_result:
 
     save_col, download_col = st.columns(2)
     with save_col:
-        if st.button(
+        save_clicked = st.button(
             "Save result to library", type="primary", key=f"save_processed_dataset_{source_token}",
-            disabled=not confirmed, use_container_width=True,
-        ):
+            disabled=not confirmed, width="stretch",
+        )
+        if save_clicked and save_mode == "A new dataset":
+            request_name_prompt(f"processed_{source_token}", output_name)
+        elif save_clicked:
             metadata_columns = source_dataset.get("metadata_columns", [])
-            if save_mode == "A new dataset":
-                saved_name = register_dataset(
-                    processed_df, output_name.strip(), f"Processed from {selected_name}",
-                    metadata_columns=metadata_columns,
-                )
-                st.success(f"Saved **{saved_name}** to the dataset library.")
-            else:
-                replace_dataset(selected_name, processed_df, metadata_columns=metadata_columns)
-                st.session_state.processed_data = processed_df.copy()
-                st.success(f"Replaced **{selected_name}** in the dataset library.")
+            replace_dataset(selected_name, processed_df, metadata_columns=metadata_columns)
+            st.session_state.processed_data = processed_df.copy()
+            st.success(f"Replaced **{selected_name}** in the dataset library.")
+
+        def save_processed(name):
+            saved_name = register_dataset(processed_df, name, f"Processed from {selected_name}", metadata_columns=source_dataset.get("metadata_columns", []))
+            return f"Saved **{saved_name}** to the dataset library."
+
+        notice = render_name_prompt(f"processed_{source_token}", title="Save processed dataset", label="Dataset name", default_name=output_name, on_submit=save_processed)
+        if notice:
+            st.success(notice)
 
     with download_col:
-        csv = data_processor.export_data(processed_df, "processed_data.csv", "csv")
-        st.download_button(
-            "Download working result (CSV)", data=csv,
-            file_name=f"{selected_name}_processed.csv", mime="text/csv",
-            use_container_width=True,
-        )
+        with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
+            processed_export_format = st.selectbox(
+                "Export format", ["CSV", "Excel"],
+                key=f"processed_export_format_{hashlib.sha1(selected_name.encode()).hexdigest()[:10]}",
+                label_visibility="collapsed", width=110,
+            )
+            processed_data, processed_ext, processed_mime = export_dataset_bytes(processed_df, processed_export_format)
+            st.download_button(
+                "Export", data=processed_data,
+                file_name=f"{selected_name}_processed.{processed_ext}", mime=processed_mime,
+                width=110,
+            )
 else:
     st.info("Run a calculation to create a working result. The selected library dataset remains unchanged until you save or replace it.")
 

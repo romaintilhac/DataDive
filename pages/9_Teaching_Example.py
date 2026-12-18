@@ -43,7 +43,7 @@ with st.container(border=True):
         )
     with preview_col:
         preview = database.get_database(selected_suite)
-        st.dataframe(preview, use_container_width=True, hide_index=True)
+        st.dataframe(preview, width="stretch", hide_index=True)
 
     with st.expander("What is included?"):
         st.markdown(
@@ -67,10 +67,12 @@ with st.container(border=True):
             "2. **Add:** use the button below to put all four suites in your session library.\n"
             "3. **Plot and link:** make a binary plot of `SiO2` and `MgO`, color by `Lithology`, "
             "then select one or more points in the plot toolbar. Matching rows appear below the "
-            "plot stack; compatible plots can highlight the same `Sample` values.\n"
+            "plot stack; compatible plots can highlight the same `Sample` values. Use the compact "
+            "format menu beside **Export** to save a single plot as PNG or PDF.\n"
             "4. **Review flags:** choose the teaching dataset on Data processing and validation. "
-            "Select fields that make a meaningful total for this dataset (for example, major oxides reported in compatible units) and set your own bounds. Click **Run selected checks**, then inspect or download the flags. This is practice only; the bundled values are synthetic.\n"
-            "5. **Trace:** open Manage library, expand the teaching dataset, and view Dataset history."
+            "Select fields that make a meaningful total for this dataset (for example, major oxides reported in compatible units) and set your own bounds. Click **Run selected checks**, then inspect the flags. If you want a file, choose CSV or Excel from the small menu beside **Export quality flags**. This is practice only; the bundled values are synthetic.\n"
+            "5. **Trace:** open Manage library, expand the teaching dataset, and view Dataset history.\n"
+            "6. **Keep the exercise:** open **Project → Workspace**, choose **Save**, and name the project. Its backup keeps your dataset and saved plots together; hosted sessions offer a ZIP download."
         )
     with prompts_col:
         st.markdown(
@@ -128,16 +130,16 @@ if teaching_name in ensure_dataset_registry():
     st.success(f"Exercise dataset: **{teaching_name}**")
     edit_col, plot_col, batch_col = st.columns(3)
     with edit_col:
-        st.page_link("pages/4_Edit_Datasets.py", label="Open the dataset editor →", use_container_width=True)
+        st.page_link("pages/4_Edit_Datasets.py", label="Open the dataset editor →", width="stretch")
     with plot_col:
-        st.page_link("pages/7_Visualizations.py", label="Make a plot →", use_container_width=True)
+        st.page_link("pages/7_Visualizations.py", label="Make a plot →", width="stretch")
     with batch_col:
-        st.page_link("pages/8_Batch_Plotting.py", label="Build a panel figure →", use_container_width=True)
+        st.page_link("pages/8_Batch_Plotting.py", label="Build a panel figure →", width="stretch")
     process_col, library_col = st.columns(2)
     with process_col:
-        st.page_link("pages/5_Data_Processing_and_Validation.py", label="Review data quality →", use_container_width=True)
+        st.page_link("pages/5_Data_Processing_and_Validation.py", label="Review data quality →", width="stretch")
     with library_col:
-        st.page_link("pages/3_Database_Handling.py", label="Inspect dataset history →", use_container_width=True)
+        st.page_link("pages/3_Database_Handling.py", label="Inspect dataset history →", width="stretch")
 
     with st.expander("Try these plotting exercises"):
         st.markdown(
@@ -149,9 +151,10 @@ if teaching_name in ensure_dataset_registry():
             "4. **Batch plot:** create several panels from the same axes across the different "
             "lithology groups.\n"
             "5. **Optional QC review:** on Data processing and validation, select fields and bounds "
-            "for the read-only total check, then inspect the row-level flags.\n"
+            "for the read-only total check, then inspect the row-level flags. Choose CSV or Excel beside the export button if you want to keep a report.\n"
             "6. **Dataset history:** in Manage library, expand the example dataset and inspect its "
-            "add/replace history and source details."
+            "add/replace history and source details.\n"
+            "7. **Save a project:** use **Project → Workspace → Save** to preserve the exercise data and plots in a named project backup."
         )
 
 st.divider()
@@ -223,7 +226,7 @@ if results:
             "Range overlap (%)": metric["range_overlap_percent"],
             "Similarity heuristic (%)": metric["similarity_score"],
         })
-    st.dataframe(pd.DataFrame(metric_rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(metric_rows), width="stretch", hide_index=True)
     with st.expander("How to read these metrics"):
         st.markdown(
             "- **Means** summarize each selected numeric field in the two tables.\n"

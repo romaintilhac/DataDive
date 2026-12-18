@@ -6,9 +6,9 @@ navigation = st.navigation(
     {
         "Home": [st.Page("pages/0_Home.py", title="Home", icon="🏠", default=True)],
         "Project": [st.Page("pages/12_Project.py", title="Project workspace", icon="📁")],
-        "Manage library": [
-            st.Page("pages/3_Database_Handling.py", title="Manage library", icon="📚"),
-            st.Page("pages/11_Relational_Database.py", title="GeoPackage database", icon="🗃️"),
+        "Datasets": [
+            st.Page("pages/3_Database_Handling.py", title="Datasets", icon="📊"),
+            st.Page("pages/11_Relational_Database.py", title="Create dataset / database", icon="📊"),
             st.Page("pages/4_Edit_Datasets.py", title="Edit datasets", icon="✏️"),
             st.Page("pages/1_Data_Import.py", title="File upload", icon="📁"),
             st.Page("pages/2_Online_Search.py", title="Online search", icon="🌐"),

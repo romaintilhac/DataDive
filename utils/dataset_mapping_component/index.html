@@ -17,13 +17,15 @@
     .sample { background: #fff2cc; }
     .metadata { background: #dcebfa; }
     .data { background: #e2f0d9; }
+    .metadata-added { background: #c9dff2; }
+    .data-added { background: #d0e4c6; }
     .excluded { background: #f1f1f1; }
   </style>
 </head>
 <body>
   <div class="wrap"><table id="mapping-table"></table></div>
   <script>
-    const palette = { sample: "#fff2cc", metadata: "#dcebfa", data: "#e2f0d9", excluded: "#f1f1f1" };
+    const palette = { sample: "#fff2cc", metadata: "#dcebfa", data: "#e2f0d9", "metadata-added": "#c9dff2", "data-added": "#d0e4c6", excluded: "#f1f1f1" };
     const table = document.getElementById("mapping-table");
     let lastRevision = null;
 
@@ -50,14 +52,15 @@
       headerRow.appendChild(corner);
       args.columns.forEach((column) => {
         const th = document.createElement("th");
-        th.className = column.role;
-        th.style.background = palette[column.role] || palette.excluded;
+        const role = column.hierarchy_added ? `${column.role}-added` : column.role;
+        th.className = role;
+        th.style.background = palette[role] || palette.excluded;
         const name = document.createElement("span");
         name.textContent = column.name;
-        const role = document.createElement("span");
-        role.className = "role";
-        role.textContent = `${column.type} · ${column.role_label}`;
-        th.append(name, role);
+        const roleLabel = document.createElement("span");
+        roleLabel.className = "role";
+        roleLabel.textContent = `${column.type} · ${column.role_label}`;
+        th.append(name, roleLabel);
         headerRow.appendChild(th);
       });
       thead.appendChild(headerRow);
@@ -72,7 +75,8 @@
       const inputs = [];
       args.columns.forEach((column, index) => {
         const td = document.createElement("td");
-        td.style.background = palette[column.role] || palette.excluded;
+        const role = column.hierarchy_added ? `${column.role}-added` : column.role;
+        td.style.background = palette[role] || palette.excluded;
         const input = document.createElement("input");
         input.type = "text";
         input.value = reset ? (targets[index] || "") : (targets[index] || "");
@@ -94,7 +98,8 @@
         row.forEach((value, index) => {
           const td = document.createElement("td");
           const column = args.columns[index];
-          td.style.background = palette[column.role] || palette.excluded;
+          const role = column.hierarchy_added ? `${column.role}-added` : column.role;
+          td.style.background = palette[role] || palette.excluded;
           td.textContent = value == null ? "" : String(value);
           tr.appendChild(td);
         });
@@ -108,7 +113,7 @@
       if (event.data && event.data.type === "streamlit:render") render(event.data.args);
     });
     window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1}, "*");
-    window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 300}, "*");
+    window.parent.postMessage({isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 1}, "*");
   </script>
 </body>
 </html>

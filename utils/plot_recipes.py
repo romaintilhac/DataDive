@@ -14,6 +14,7 @@ _EXACT_KEYS = {
     "explore_color_by",
     "explore_style_by",
     "explore_color_palette",
+    "visualization_source_datasets",
 }
 _KEY_PREFIXES = (
     "appearance_color_",
@@ -30,6 +31,7 @@ _KEY_PREFIXES = (
     "eps_",
     "pyro_",
     "plot_style_",
+    "source_",
 )
 
 

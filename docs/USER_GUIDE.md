@@ -16,6 +16,7 @@ DataDive brings geochemical tables, calculations, and figures into one workflow.
 ### Find your way around
 
 - **Home** links to adding data, managing the library, editing a dataset, and plotting.
+- **Project → Workspace** brings together the current project's datasets and relational databases, with controls to start, save, or load a project.
 - **Manage library** imports and organizes named datasets, combines records, and saves or loads the library.
 - **Edit datasets** maps columns, cleans values, runs supported calculations, queries rows, and saves results.
 - **Data mapping**, **Data processing**, and **Data query** expose focused versions of those steps when you prefer to work through the guided workflow.
@@ -111,7 +112,7 @@ When querying all datasets, DataDive adds a `Dataset_Name` field so that each re
 
 ### Create a single plot
 
-Open **Plots & diagrams**, select a library dataset, and choose a diagram type. A simple first plot is a binary diagram with two numeric axes. Add a metadata field to color categories or assign marker shapes. Review category assignments and plot styling before creating the figure.
+Open **Plots & diagrams**, select a library dataset, and choose a diagram type. A simple first plot is a binary diagram with two numeric axes. Add a metadata field to color categories or assign marker shapes. Review category assignments and plot styling before creating the figure. After creating a plot, choose PNG or PDF from the compact format menu immediately beside **Export**. Batch figures offer HTML, PNG, and PDF from the same kind of menu.
 
 Available tools include:
 
@@ -161,8 +162,9 @@ Suggested practice:
 1. Make a binary plot of `SiO2` against `MgO` and color by `Lithology`; select samples with the chart toolbar and review the linked table.
 2. Try a REE spider plot with `La`, `Ce`, `Nd`, `Sm`, `Eu`, and `Yb`.
 3. Compare one of your own datasets with an example suite and inspect the means and ranges.
-4. On **Data processing and validation**, select the fields that make a meaningful total for the teaching table (for example, the available major oxides reported in compatible units) and set a user-defined range in **Optional data quality review · flags only**. Inspect the flags and download the report if useful. The teaching values are synthetic, so this is practice with the controls, not a quality assessment of real analyses.
+4. On **Data processing and validation**, select the fields that make a meaningful total for the teaching table (for example, the available major oxides reported in compatible units) and set a user-defined range in **Optional data quality review · flags only**. Inspect the flags and use the small CSV/Excel menu beside **Export quality flags** if you want a file. The teaching values are synthetic, so this is practice with the controls, not a quality assessment of real analyses.
 5. In **Manage library**, expand the teaching dataset and open **Dataset history** to see its add action and bundled source details.
+6. Open **Project → Workspace**. Use **Save** and choose a project name to keep the teaching dataset and plots together. Hosted sessions provide a ZIP download; local runs also save the named project on your computer.
 
 The teaching suites use small synthetic, representative values. Their comparison score is a simple transformation of relative mean difference; it is not a statistical test, probability, or evidence that two real geological populations are equivalent. Do not cite the teaching values as analytical or authoritative reference data.
 
@@ -182,7 +184,7 @@ Open **Statistical analysis**, choose a dataset, and select an available summary
 
 ### Review data quality flags
 
-On **Data processing and validation**, choose a dataset and open **Optional data quality review · flags only**. Available checks are: selected-column totals outside bounds you set; missing or non-numeric inputs for that selected total; negative values in fields you choose; repeated nonblank identifiers; blank values in a selected field; and text tokens such as `<` anywhere in the table. Click **Run selected checks** to create the report, which lists row number, rule, field, value, and a review note; you can download it as CSV. Running the checks does not modify or remove data. Choose analytes and bounds that match the table's units and purpose; no universal acceptance threshold is implied, and a report with no flags does not certify data quality. This feature is inspired by [GeoChem Studio's geochemical QA/QC and reference-material workflows](https://www.spatialtechsolutions.com/products/geochem-scientist/), adapted to DataDive's session dataset workflow.
+On **Data processing and validation**, choose a dataset and open **Optional data quality review · flags only**. Available checks are: selected-column totals outside bounds you set; missing or non-numeric inputs for that selected total; negative values in fields you choose; repeated nonblank identifiers; blank values in a selected field; and text tokens such as `<` anywhere in the table. Click **Run selected checks** to create the report, which lists row number, rule, field, value, and a review note; use the adjacent format menu to export it as CSV or Excel. Running the checks does not modify or remove data. Choose analytes and bounds that match the table's units and purpose; no universal acceptance threshold is implied, and a report with no flags does not certify data quality. This feature is inspired by [GeoChem Studio's geochemical QA/QC and reference-material workflows](https://www.spatialtechsolutions.com/products/geochem-scientist/), adapted to DataDive's session dataset workflow.
 
 | Row | Rule | Field | Value | How to use the flag |
 | ---: | --- | --- | ---: | --- |
@@ -230,7 +232,7 @@ Use only the levels that fit your project. You can also create a standalone actu
 
 Use the tabs to import CSV records, browse the hierarchy, edit or delete records, prepare a joined analysis view, and adjust the structure. A parent record cannot be deleted while child records still refer to it. In the analysis view, select data fields and fields from ancestor levels; add the resulting flattened table to the normal dataset library when you want to plot or analyze it.
 
-The relational database is separate from the dataset library. Download the `.gpkg` file to keep your work, then open it again later from **Create or open a relational database**. See the [relational database guide](RELATIONAL_DATABASE.md) for the model and current limitations.
+The relational database is separate from the flat dataset library. Download its `.gpkg` file to keep it, or save the project to include databases alongside datasets and plots. Open **Database structure & import** to create, import, edit, or restructure a database. See the [relational database guide](RELATIONAL_DATABASE.md) for the model and current limitations.
 
 ```text
 Locality: North Ridge
@@ -253,13 +255,17 @@ Use **Save library** in **Manage library** to keep the current collection. On a 
 
 Reset clears the current library. In local mode it also removes the saved library archive after confirmation. It does not remove bundled reference data.
 
-### Plot workspace
+### Project workspace
 
-Use the Workspace controls in the sidebar to save or download a workspace backup containing the plot stack and dataset library. Local mode can save the workspace at `~/.datadive/workspace.zip`. A hosted session provides a downloadable backup instead of saving it on the server.
+Open **Project → Workspace** from the sidebar. Its compact action row has **New project**, **Save**, and **Load**. **Save** opens a name prompt and creates a project ZIP containing the flat dataset library, relational GeoPackage databases, and saved plot stack. Local named projects are stored under `~/.datadive/projects/`; the app remembers the active project. In hosted mode, Save prepares a downloadable ZIP rather than writing user files to shared server storage. Choose **Load**, upload a project ZIP, and confirm replacement to restore its datasets, databases, and plots.
+
+The **Dataset overview** tab provides the project's flat dataset library. **Database navigation** browses relational databases included in the project library: select records at a hierarchy level, open their children, prepare selected records as analysis datasets, and export tables. Use the full **GeoPackage database** page to create databases, import or edit records, and change their structure.
+
+**New project** opens a short setup dialog for the project name and an optional built-in Pyrolite reference dataset. Creating a project clears the active session's datasets, relational databases, and plots; it leaves already saved project files in place. Save or download a backup before starting a new project if you want to preserve the current session.
 
 ### Individual datasets
 
-The editor and query tools can export CSV or Excel files. Use these exports when you need a single table outside DataDive. Use a library archive when you want to preserve multiple named datasets and their metadata together.
+Table exports throughout the app place a compact CSV/Excel menu immediately beside **Export** or **Download**. This applies to mapped, edited, queried, processed, and relational data, quality flags, and GEOROC results. Use these for a single table outside DataDive. Plot exports have their own format menu: PNG/PDF for single plots and HTML/PNG/PDF for batch figures. Use a library or project ZIP when you want to preserve multiple datasets and their metadata together; project ZIPs also include relational databases and saved plots.
 
 ### Hosted and local use
 

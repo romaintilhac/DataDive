@@ -9,6 +9,8 @@
     button.chip:hover { border-color: #687889; }
     button.chip.selected.metadata { background: #dcebfa; border-color: #8caecb; color: #17324a; }
     button.chip.selected.data { background: #e2f0d9; border-color: #94b783; color: #223b1c; }
+    button.chip.selected.metadata-added { background: #c9dff2; border-color: #9bbbd8; color: #173b5b; }
+    button.chip.selected.data-added { background: #d0e4c6; border-color: #a8c797; color: #2d4821; }
     button.chip:focus-visible { outline: 2px solid #316b9a; outline-offset: 1px; }
   </style>
 </head>
@@ -19,7 +21,7 @@
     function render(args) {
       root.replaceChildren();
       const selected = new Set(args.selected || []);
-      const roleClass = args.role === "metadata" ? "metadata" : "data";
+      const roleClass = ["metadata", "data", "metadata-added", "data-added"].includes(args.role) ? args.role : "data";
       for (const name of args.items || []) {
         const chip = document.createElement("button");
         chip.type = "button";

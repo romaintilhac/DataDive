@@ -7,9 +7,10 @@ import streamlit as st
 from utils.navigation import render_page_intro, render_section_description
 from utils.georoc_connector import DEFAULT_GEOROC_API, GeoRocAPIError, fetch_measurements, search_samples
 from utils.dataset_import_ui import render_raw_dataset_save, prepare_imported_dataframe
+from utils.dataset_library_ui import export_dataset_bytes
 
 
-def render_online_search():
+def render_online_search(*, show_raw_save=True):
     online_sources = {
         "PetDB / EarthChem": ("https://earthchem.org/petdb", "Search PetDB 2.0 and export records from its portal. Keep record-level citations included in the export."),
         "EarthChem Library": ("https://portal.earthchem.org/", "Search and download published EarthChem datasets; preserve the dataset DOI and citation metadata."),
@@ -27,7 +28,7 @@ def render_online_search():
         with source_column:
             st.markdown(f"**{source_name}**")
             render_section_description(source_help)
-            st.link_button(f"Open {source_name}", source_url, use_container_width=True)
+            st.link_button(f"Open {source_name}", source_url, width="stretch")
 
     if st.checkbox("Show GEOROC 2.0 API search", value=True, key="show_georoc_api_search"):
         st.subheader("Search GEOROC 2.0 API")
@@ -85,7 +86,7 @@ def render_online_search():
         georoc_samples = st.session_state.get("georoc_search_results", [])
         if georoc_samples:
             sample_table = pd.DataFrame(georoc_samples)
-            st.dataframe(sample_table, use_container_width=True, hide_index=True)
+            st.dataframe(sample_table, width="stretch", hide_index=True)
             sample_id_col = next((name for name in ("sampleID", "sampleId", "sampleNum", "sample_id") if name in sample_table.columns), None)
             if sample_id_col:
                 sample_ids = sample_table[sample_id_col].dropna().tolist()
@@ -112,8 +113,20 @@ def render_online_search():
         georoc_data = st.session_state.get("georoc_api_data")
         if isinstance(georoc_data, pd.DataFrame) and not georoc_data.empty:
             st.write(f"**Retrieved measurements:** {len(georoc_data):,} samples × {len(georoc_data.columns):,} fields")
-            st.dataframe(georoc_data.head(12), use_container_width=True, hide_index=True)
-            st.download_button("Download GEOROC results as CSV", georoc_data.to_csv(index=False).encode("utf-8"), "georoc_export.csv", "text/csv", key="download_georoc_results")
+            st.dataframe(georoc_data.head(12), width="stretch", hide_index=True)
+            with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
+                georoc_export_format = st.selectbox(
+                    "Export format", ["CSV", "Excel"], key="georoc_export_format",
+                    label_visibility="collapsed", width=110,
+                )
+                georoc_export_data, georoc_export_ext, georoc_export_mime = export_dataset_bytes(
+                    georoc_data, georoc_export_format
+                )
+                st.download_button(
+                    "Export", georoc_export_data,
+                    f"georoc_export.{georoc_export_ext}", georoc_export_mime,
+                    key="download_georoc_results", width=110,
+                )
             if st.button("Prepare GEOROC results for mapped import", type="primary", key="import_georoc_api_results"):
                 signature = hashlib.sha256(georoc_data.to_csv(index=False).encode("utf-8")).hexdigest()
                 st.session_state.pending_dataset_import = {
@@ -127,4 +140,5 @@ def render_online_search():
                 st.session_state.edit_workspace_dataset = "Current upload"
                 st.success("GEOROC results are ready to save as a named raw dataset.")
 
-    render_raw_dataset_save(source_label="GEOROC 2.0 API")
+    if show_raw_save:
+        render_raw_dataset_save(source_label="GEOROC 2.0 API")

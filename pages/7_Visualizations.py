@@ -29,6 +29,7 @@ from utils.dataset_registry import ensure_dataset_registry, activate_main_datase
 from utils.constants import CHONDRITE_VALUES, PRIMITIVE_MANTLE_VALUES
 from utils.plot_formatting import format_oxide_plot_label
 from utils.plot_recipes import apply_plot_recipe, build_plot_recipe, read_plot_recipe
+from utils.name_prompt import render_name_prompt, request_name_prompt
 
 
 if "main_data" not in st.session_state:
@@ -92,47 +93,44 @@ else:
     source_mode = "raw"
     data_status_message = "Using raw data. Process it first to add calculated plot options."
 
-# Add every dataset explicitly flagged for comparison to this workspace. The
-# main analysis dataset may be filtered/processed; comparison datasets remain
-# as imported so users can overlay original reference values.
 dataset_library = ensure_dataset_registry()
 main_dataset_name = st.session_state.get("main_dataset_name", "Main analysis")
-df = df.copy()
-if "Dataset_Name" not in df.columns:
-    df["Dataset_Name"] = main_dataset_name
-comparison_frames = []
-query_dataset_names = set(st.session_state.get("query_dataset_names", []))
-for comparison_name in st.session_state.get("comparison_dataset_names", []):
-    if comparison_name in query_dataset_names:
-        continue
-    comparison_entry = dataset_library.get(comparison_name)
-    if comparison_entry and isinstance(comparison_entry.get("data"), pd.DataFrame):
-        comparison_df = comparison_entry["data"].copy()
-        comparison_df["Dataset_Name"] = comparison_name
-        comparison_frames.append(comparison_df)
-if comparison_frames:
-    df = pd.concat([df, *comparison_frames], ignore_index=True, sort=False)
-    data_status_message += f" Including {len(comparison_frames)} comparison dataset(s); use Dataset_Name to distinguish them."
-
-# Plotly category and hover handling can attempt truth checks on pandas NA.
-df = sanitize_plot_dataframe(df)
-
-# Visualization subgroup selection is limited to fields explicitly classified
-# as metadata in each dataset's library entry.
-main_dataset_name = st.session_state.get("main_dataset_name", "Main analysis")
-metadata_columns = set(
-    dataset_library.get(main_dataset_name, {}).get("metadata_columns", [])
+source_selection_key = "visualization_source_datasets"
+source_defaults = [selected_name]
+source_defaults.extend(
+    name for name in st.session_state.get("comparison_dataset_names", [])
+    if name in dataset_library and name != selected_name
 )
-for comparison_name in st.session_state.get("comparison_dataset_names", []):
-    metadata_columns.update(
-        dataset_library.get(comparison_name, {}).get("metadata_columns", [])
-    )
-for query_name in st.session_state.get("query_dataset_names", []):
-    metadata_columns.update(
-        dataset_library.get(query_name, {}).get("metadata_columns", [])
-    )
-if "Dataset_Name" in df.columns:
-    metadata_columns.add("Dataset_Name")
+if source_selection_key not in st.session_state:
+    st.session_state[source_selection_key] = source_defaults
+selected_source_names = [
+    name for name in st.session_state.get(source_selection_key, []) if name in dataset_library
+]
+if selected_name not in selected_source_names:
+    selected_source_names.insert(0, selected_name)
+st.session_state[source_selection_key] = selected_source_names
+source_frames = {selected_name: df.copy()}
+for source_name in selected_source_names:
+    if source_name == selected_name:
+        continue
+    entry = dataset_library.get(source_name, {})
+    source_data = entry.get("data")
+    if isinstance(source_data, pd.DataFrame):
+        source_frames[source_name] = source_data.copy()
+selected_source_names = [name for name in selected_source_names if name in source_frames]
+df = pd.concat(
+    [source_frames[name].assign(__datadive_source=name) for name in selected_source_names],
+    ignore_index=True, sort=False,
+) if selected_source_names else df.copy()
+df = sanitize_plot_dataframe(df)
+if len(selected_source_names) > 1:
+    data_status_message += f" Plotting {len(selected_source_names)} dataset source layers."
+
+# Each source can group only by its own metadata fields.
+metadata_columns = set()
+for source_name in selected_source_names:
+    metadata_columns.update(dataset_library.get(source_name, {}).get("metadata_columns", []))
+metadata_columns.add("__datadive_source")
 group_columns = [column for column in df.columns if column in metadata_columns]
 encoding_options = ["None"] + group_columns
 for encoding_key in ("explore_color_by", "explore_style_by"):
@@ -152,7 +150,7 @@ recipe_context = {
     "columns": [str(column) for column in df.columns],
     "numeric_columns": [str(column) for column in df.select_dtypes(include=[np.number]).columns],
     "encoding_fields": encoding_options,
-    "comparison_datasets": sorted(st.session_state.get("comparison_dataset_names", [])),
+    "comparison_datasets": sorted(name for name in selected_source_names if name != selected_name),
     "query_datasets": sorted(st.session_state.get("query_dataset_names", [])),
 }
 with st.expander("Plot recipes", expanded=bool(st.session_state.get("plot_recipe_notice"))):
@@ -235,34 +233,19 @@ plot_control_box = st.container(key="plot-main-controls", border=True)
 with plot_control_box:
     st.markdown("### Plot controls")
     st.markdown("#### Dataset selection")
+    selected_source_names = st.multiselect(
+        "Plot source datasets", dataset_names, key=source_selection_key,
+        help="Each selected dataset is added as a separate layer with its own grouping and marker settings.",
+    )
     if dataset_names:
         selected_name = st.selectbox(
-            "Dataset to visualize", dataset_names,
+            "Main dataset / data view", dataset_names,
             index=dataset_names.index(st.session_state["visualization_dataset_selector"]),
             key="visualization_dataset_selector",
-            label_visibility="collapsed",
         )
     else:
         st.info("Add a dataset to your library to begin plotting.")
     st.info(data_status_message)
-    color_control, style_control = st.columns(2, gap="large")
-    with color_control:
-        color_by = st.selectbox(
-            "Primary grouping (color)", encoding_options, index=encoding_options.index(color_saved),
-            key="explore_color_by",
-            help="Choose the main category field. Distribution plots use this grouping automatically.",
-        )
-        st.caption(f"↓ Primary grouping colors · {color_by}" if color_by != "None" else "↓ Select a primary grouping to assign category colors.")
-    with style_control:
-        style_by = st.selectbox(
-            "Secondary grouping (style)", encoding_options, index=encoding_options.index(style_saved),
-            key="explore_style_by",
-            help="Choose a second category field for marker shapes in plots that support marker styles.",
-        )
-        st.caption(f"↓ Secondary grouping markers · {style_by}" if style_by != "None" else "↓ Select a secondary grouping to assign marker shapes.")
-color_col = None if color_by == "None" else color_by
-style_col = None if style_by == "None" else style_by
-st.session_state.analysis_group_column = color_by
 marker_symbols = [
     "circle", "square", "diamond", "cross", "x", "triangle-up", "triangle-down",
     "star", "hexagon", "pentagon", "hourglass", "bowtie", "triangle-left", "triangle-right",
@@ -273,8 +256,6 @@ marker_symbol_glyphs = {
     "pentagon": "⬟", "hourglass": "⧖", "bowtie": "⋈",
     "triangle-left": "◀", "triangle-right": "▶",
 }
-color_map = {}
-symbol_map = {}
 def _palette_color_to_hex(color):
     """Normalize Plotly's rgb(...) palette strings for Streamlit color_picker."""
     if color.startswith("#"):
@@ -304,117 +285,199 @@ def _available_palette(name):
     return getattr(px.colors.qualitative, name)
 
 
-def _reset_colors_from_palette():
-    field = st.session_state.get("explore_color_by")
-    if not field or field == "None" or field not in df.columns:
-        return
-    categories = df[field].dropna().unique().tolist()
-    if len(categories) > 100:
-        return
-    selected_palette = _available_palette(st.session_state.get("explore_color_palette", "Plotly"))
-    for i, value in enumerate(categories):
-        category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
-        st.session_state[f"appearance_color_{field}_{category_key}"] = _palette_color_to_hex(
-            selected_palette[i % len(selected_palette)]
-        )
-
 color_map = {}
 symbol_map = {}
+source_marker_styles = {}
+source_layer_configs = {}
+source_palette_for_plot = _available_palette("Plotly")
 with plot_control_box:
-    color_assignment_column, marker_assignment_column = st.columns(2, gap="large")
-    with color_assignment_column:
-        with st.expander(
-            f"Primary grouping assignments · {color_by}", expanded=color_col is not None,
-        ):
-            st.caption(f"Primary grouping → category colors · {color_col or 'select a field above'}")
-            palette_file_state = st.session_state.get("import_color_palette_file")
-            with st.expander("Import palette", expanded=palette_file_state is not None):
-                palette_file = st.file_uploader(
-                    "Import color palette (JSON, CSV, or TXT)",
-                    type=["json", "csv", "txt"],
-                    key="import_color_palette_file",
-                    help="Provide a list of hex colors. JSON may be an array or an object with a 'colors' list; CSV/TXT should contain one color per cell or line.",
-                )
-            if palette_file is not None:
-                try:
-                    signature = hashlib.sha1(palette_file.getvalue()).hexdigest()
-                    if signature != st.session_state.get("imported_palette_upload_signature"):
-                        suffix = palette_file.name.rsplit(".", 1)[-1].lower()
-                        raw = palette_file.getvalue().decode("utf-8-sig")
-                        if suffix == "json":
-                            payload = json.loads(raw)
-                            if isinstance(payload, dict):
-                                payload = payload.get("colors", list(payload.values()))
-                            imported_colors = payload if isinstance(payload, list) else []
-                        elif suffix == "csv":
-                            imported_colors = pd.read_csv(
-                                io.StringIO(raw), header=None, dtype=str
-                            ).fillna("").values.flatten().tolist()
-                        else:
-                            imported_colors = raw.splitlines()
-                        imported_colors = [str(color).strip() for color in imported_colors if str(color).strip()]
-                        if imported_colors and imported_colors[0].casefold() in {"color", "colour", "hex", "hex color", "hex colour"}:
-                            imported_colors = imported_colors[1:]
-                        if imported_colors and all(re.fullmatch(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})", color) for color in imported_colors):
-                            imported_colors = [_palette_color_to_hex(color) for color in imported_colors]
-                            palette_label = f"Imported: {palette_file.name}"
-                            st.session_state.setdefault("imported_color_palettes", {})[palette_label] = imported_colors
-                            st.session_state["explore_color_palette"] = palette_label
-                            st.session_state["imported_palette_upload_signature"] = signature
-                            _reset_colors_from_palette()
-                            st.success(f"Imported {len(imported_colors)} colors from {palette_file.name}.")
-                        else:
-                            st.error("Palette import expects one or more #RGB or #RRGGBB color values.")
-                except Exception as exc:
-                    st.error(f"Could not read the color palette: {exc}")
-            palette_options = palette_names + list(st.session_state.get("imported_color_palettes", {}))
-            if st.session_state.get("explore_color_palette") not in palette_options:
-                st.session_state["explore_color_palette"] = palette_names[0]
-            palette_name = st.selectbox(
-                "Palette", palette_options, key="explore_color_palette",
-                on_change=_reset_colors_from_palette,
+    st.markdown("#### Dataset source layers")
+    staged_frames = {}
+    for source_index, source_name in enumerate(selected_source_names):
+        source_frame = source_frames[source_name].copy()
+        source_metadata = set(dataset_library.get(source_name, {}).get("metadata_columns", []))
+        source_group_options = [column for column in source_frame.columns if column in source_metadata]
+        if "Dataset_Name" in source_frame.columns and "Dataset_Name" not in source_group_options:
+            source_group_options.append("Dataset_Name")
+        source_token = hashlib.sha1(source_name.encode("utf-8")).hexdigest()[:10]
+        with st.expander(f"{source_name} · source settings", expanded=True):
+            group_cols = st.columns(2, gap="large")
+            default_color = color_saved if source_index == 0 and color_saved in source_group_options else "None"
+            default_style = style_saved if source_index == 0 and style_saved in source_group_options else "None"
+            color_field_key = f"source_color_field_{source_token}"
+            style_field_key = f"source_style_field_{source_token}"
+            valid_source_fields = {"None", *source_group_options}
+            for field_key in (color_field_key, style_field_key):
+                if st.session_state.get(field_key) not in valid_source_fields:
+                    st.session_state.pop(field_key, None)
+            source_color_field = group_cols[0].selectbox(
+                "Primary grouping (color)", ["None", *source_group_options],
+                index=(1 + source_group_options.index(default_color)) if default_color != "None" else 0,
+                key=color_field_key,
             )
-            palette = _available_palette(palette_name)
-            if color_col is not None:
-                color_values = df[color_col].dropna().unique().tolist()
-                if len(color_values) <= 100:
-                    category_columns = st.columns(3, gap="small")
-                    for i, value in enumerate(color_values):
-                        category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
-                        default_color = _palette_color_to_hex(palette[i % len(palette)])
-                        with category_columns[i % len(category_columns)]:
-                            assigned_color = st.color_picker(
-                                str(value), value=default_color,
-                                key=f"appearance_color_{color_col}_{category_key}",
+            source_style_field = group_cols[1].selectbox(
+                "Secondary grouping (marker)", ["None", *source_group_options],
+                index=(1 + source_group_options.index(default_style)) if default_style != "None" else 0,
+                key=style_field_key,
+            )
+            default_color_key = f"source_default_color_{source_token}"
+            default_symbol_key = f"source_base_symbol_{source_token}"
+            default_source_color = st.session_state.get(default_color_key, "#4C78A8")
+            base_symbol = st.session_state.get(default_symbol_key, marker_symbols[source_index % len(marker_symbols)])
+            palette_state_key = f"source_palette_{source_token}"
+            palette_options = palette_names + list(st.session_state.get("imported_color_palettes", {}))
+            if st.session_state.get(palette_state_key) not in palette_options:
+                st.session_state[palette_state_key] = palette_names[source_index % len(palette_names)]
+            color_values = list(dict.fromkeys(str(value) for value in source_frame[source_color_field].dropna().tolist())) if source_color_field != "None" else []
+            style_values = list(dict.fromkeys(str(value) for value in source_frame[source_style_field].dropna().tolist())) if source_style_field != "None" else []
+            color_assignment_column, marker_assignment_column = st.columns(2, gap="large")
+            with color_assignment_column:
+                with st.expander(
+                    f"Primary grouping assignments · {source_color_field}",
+                    expanded=source_color_field != "None",
+                ):
+                    if source_color_field == "None":
+                        default_source_color = st.color_picker(
+                            "Default source color", default_source_color, key=default_color_key,
+                            help="Used when this dataset has no primary grouping.",
+                        )
+                    if source_color_field != "None":
+                        palette_options = palette_names + list(st.session_state.get("imported_color_palettes", {}))
+                        if st.session_state.get(palette_state_key) not in palette_options:
+                            st.session_state[palette_state_key] = palette_names[source_index % len(palette_names)]
+                        palette_name = st.selectbox("Palette", palette_options, key=palette_state_key)
+                        source_palette = _available_palette(palette_name)
+                        palette_file = st.file_uploader(
+                            "Import palette (JSON, CSV, TXT)", type=["json", "csv", "txt"],
+                            key=f"source_palette_file_{source_token}",
+                            help="Provide a list of hex colors for this source.",
+                        )
+                        if palette_file is not None:
+                            try:
+                                signature = hashlib.sha1(palette_file.getvalue()).hexdigest()
+                                signature_key = f"source_palette_signature_{source_token}"
+                                if signature != st.session_state.get(signature_key):
+                                    suffix = palette_file.name.rsplit(".", 1)[-1].lower()
+                                    raw = palette_file.getvalue().decode("utf-8-sig")
+                                    if suffix == "json":
+                                        payload = json.loads(raw)
+                                        if isinstance(payload, dict):
+                                            payload = payload.get("colors", list(payload.values()))
+                                        imported_colors = payload if isinstance(payload, list) else []
+                                    elif suffix == "csv":
+                                        imported_colors = pd.read_csv(io.StringIO(raw), header=None, dtype=str).fillna("").values.flatten().tolist()
+                                    else:
+                                        imported_colors = raw.splitlines()
+                                    imported_colors = [str(value).strip() for value in imported_colors if str(value).strip()]
+                                    if imported_colors and imported_colors[0].casefold() in {"color", "colour", "hex", "hex color", "hex colour"}:
+                                        imported_colors = imported_colors[1:]
+                                    if imported_colors and all(re.fullmatch(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})", value) for value in imported_colors):
+                                        label = f"Imported: {source_name} · {palette_file.name}"
+                                        st.session_state.setdefault("imported_color_palettes", {})[label] = imported_colors
+                                        st.session_state[signature_key] = signature
+                                        st.success(f"Imported {len(imported_colors)} colors for {source_name}.")
+                                    else:
+                                        st.error("Palette import expects one or more #RGB or #RRGGBB colors.")
+                            except Exception as exc:
+                                st.error(f"Could not read the color palette: {exc}")
+                    else:
+                        source_palette = _available_palette(palette_names[source_index % len(palette_names)])
+                    if source_index == 0:
+                        source_palette_for_plot = source_palette
+                    if source_color_field != "None" and color_values and len(color_values) <= 100:
+                        assignment_columns = st.columns(2, gap="small")
+                        for category_index, value in enumerate(color_values):
+                            key_label = f"{source_name} · {value}" if len(selected_source_names) > 1 else value
+                            category_key = hashlib.sha1(f"{source_token}|{value}".encode()).hexdigest()[:10]
+                            default_color_hex = _palette_color_to_hex(source_palette[category_index % len(source_palette)])
+                            color_map[key_label] = assignment_columns[category_index % 2].color_picker(
+                                value, default_color_hex, key=f"source_color_{source_token}_{category_key}",
                             )
-                        color_map[str(value)] = assigned_color
-                else:
-                    st.info(f"{len(color_values):,} categories detected. Individual color editing is hidden; the plot uses automatic palette assignments.")
-            else:
-                render_section_description("Choose a primary grouping above to edit its category colors.")
+                    elif source_color_field != "None" and color_values:
+                        st.info(f"{len(color_values):,} categories use automatic palette colors.")
+                    elif source_color_field == "None":
+                        render_section_description("Choose a primary grouping above to assign category colors.")
 
-    with marker_assignment_column:
-        with st.expander(
-            f"Secondary grouping assignments · {style_by}", expanded=style_col is not None,
-        ):
-            st.caption(f"Secondary grouping → marker shapes · {style_col or 'select a field above'}")
-            if style_col is not None:
-                style_values = df[style_col].dropna().unique().tolist()
-                if len(style_values) <= 100:
-                    category_columns = st.columns(2, gap="small")
-                    for i, value in enumerate(style_values):
-                        category_key = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
-                        with category_columns[i % len(category_columns)]:
-                            assigned_symbol = st.selectbox(
-                                str(value), marker_symbols, index=i % len(marker_symbols),
-                                key=f"appearance_symbol_{style_col}_{category_key}",
-                                format_func=lambda symbol: f"{marker_symbol_glyphs[symbol]}  {symbol}",
+            with marker_assignment_column:
+                with st.expander(
+                    f"Secondary grouping assignments · {source_style_field}",
+                    expanded=source_style_field != "None",
+                ):
+                    if source_style_field == "None":
+                        base_symbol = st.selectbox(
+                            "Default marker", marker_symbols,
+                            index=marker_symbols.index(base_symbol), key=default_symbol_key,
+                            format_func=lambda symbol: f"{marker_symbol_glyphs[symbol]} {symbol}",
+                            help="Used when this dataset has no secondary marker grouping.",
+                        )
+                    marker_controls = st.columns(3)
+                    marker_size = marker_controls[0].slider("Marker size", 3, 18, 10, key=f"source_marker_size_{source_token}")
+                    marker_edge = marker_controls[1].color_picker("Marker edge", "#202020", key=f"source_marker_edge_{source_token}")
+                    marker_edge_width = marker_controls[2].slider("Edge width", 0, 5, 1, key=f"source_marker_edge_width_{source_token}")
+                    source_marker_styles[source_name] = {
+                        "size": marker_size, "edge": marker_edge, "edge_width": marker_edge_width,
+                        "symbol": base_symbol, "color": default_source_color,
+                    }
+                    if style_values and len(style_values) <= 100:
+                        assignment_columns = st.columns(2, gap="small")
+                        for category_index, value in enumerate(style_values):
+                            key_label = f"{source_name} · {value}" if len(selected_source_names) > 1 else value
+                            category_key = hashlib.sha1(f"{source_token}|{value}".encode()).hexdigest()[:10]
+                            symbol_map[key_label] = assignment_columns[category_index % 2].selectbox(
+                                value, marker_symbols, index=category_index % len(marker_symbols),
+                                key=f"source_symbol_{source_token}_{category_key}",
+                                format_func=lambda symbol: f"{marker_symbol_glyphs[symbol]} {symbol}",
                             )
-                        symbol_map[str(value)] = assigned_symbol
-                else:
-                    st.info(f"{len(style_values):,} categories detected. Individual marker editing is hidden; plots use automatic marker assignments.")
+                    elif style_values:
+                        st.info(f"{len(style_values):,} categories use automatic marker shapes.")
+                    elif source_style_field == "None":
+                        render_section_description("Choose a secondary grouping above to assign marker shapes.")
+
+            source_layer_configs[source_name] = {
+                "color_field": None if source_color_field == "None" else source_color_field,
+                "style_field": None if source_style_field == "None" else source_style_field,
+                "palette": source_palette,
+            }
+        staged_frames[source_name] = source_frame
+
+    use_color_encoding = len(selected_source_names) > 1 or any(
+        config["color_field"] for config in source_layer_configs.values()
+    )
+    use_style_encoding = len(selected_source_names) > 1 or any(
+        config["style_field"] for config in source_layer_configs.values()
+    )
+    color_col = "__datadive_plot_color" if use_color_encoding else None
+    style_col = "__datadive_plot_style" if use_style_encoding else None
+    for source_name, source_frame in staged_frames.items():
+        config = source_layer_configs[source_name]
+        source_token = hashlib.sha1(source_name.encode("utf-8")).hexdigest()[:10]
+        color_labels, style_labels = [], []
+        if use_color_encoding:
+            if config["color_field"]:
+                for value in source_frame[config["color_field"]]:
+                    raw = str(value) if pd.notna(value) else "Missing"
+                    color_labels.append(f"{source_name} · {raw}" if len(selected_source_names) > 1 else raw)
             else:
-                render_section_description("Choose a secondary grouping above to edit its marker shapes.")
+                color_labels = [source_name] * len(source_frame)
+                if source_name not in color_map:
+                    color_map[source_name] = source_marker_styles[source_name]["color"]
+        if use_style_encoding:
+            if config["style_field"]:
+                for value in source_frame[config["style_field"]]:
+                    raw = str(value) if pd.notna(value) else "Missing"
+                    style_labels.append(f"{source_name} · {raw}" if len(selected_source_names) > 1 else raw)
+            else:
+                style_labels = [source_name] * len(source_frame)
+                symbol_map[source_name] = source_marker_styles[source_name]["symbol"]
+        if color_col:
+            source_frame[color_col] = color_labels
+        if style_col:
+            source_frame[style_col] = style_labels
+    df = sanitize_plot_dataframe(pd.concat(list(staged_frames.values()), ignore_index=True, sort=False))
+    palette = source_palette_for_plot
+    color_by = source_layer_configs[selected_source_names[0]]["color_field"] if selected_source_names else None
+    style_by = source_layer_configs[selected_source_names[0]]["style_field"] if selected_source_names else None
+    st.session_state.analysis_group_column = color_by or "None"
 plot_registry = st.session_state.setdefault("visual_plot_registry", {})
 batch_plot_registry = st.session_state.setdefault("batch_plot_registry", {})
 for _name, _figure in list(plot_registry.items()):
@@ -432,13 +495,100 @@ for _key in list(st.session_state.keys()):
 # a separate "Current" tab in the stack.
 plot_registry.pop("Current", None)
 
+
+@st.dialog("Delete selected plot?")
+def _confirm_visual_plot_delete(plot_name):
+    st.write(f"Delete **{plot_name}** from this plot stack?")
+    confirm_col, cancel_col = st.columns(2)
+    with confirm_col:
+        if st.button("❌ Delete plot", type="primary", key=f"confirm_delete_visual_plot_{hashlib.sha1(plot_name.encode()).hexdigest()[:10]}", width="stretch"):
+            registry = st.session_state.setdefault("visual_plot_registry", {})
+            removed_figure = registry.pop(plot_name, None)
+            ratios = st.session_state.setdefault("visual_plot_ratio_prefixes", {})
+            ratios.pop(plot_name, None)
+            if st.session_state.get("latest_plot_name") == plot_name:
+                st.session_state["latest_plot_name"] = next(iter(registry), None)
+            if st.session_state.get("visual_plot_target") == plot_name:
+                st.session_state["visual_plot_target"] = next(iter(registry), None)
+            if removed_figure is not None:
+                for key in list(st.session_state.keys()):
+                    if key.endswith("_plot") and st.session_state.get(key) is removed_figure:
+                        st.session_state.pop(key, None)
+                if st.session_state.get("current_plot") is removed_figure:
+                    st.session_state["current_plot"] = next(iter(registry.values()), None)
+            st.rerun()
+    with cancel_col:
+        if st.button("Cancel", key=f"cancel_delete_visual_plot_{hashlib.sha1(plot_name.encode()).hexdigest()[:10]}", width="stretch"):
+            st.rerun()
+
+
+def _rename_visual_plot(old_name, new_name):
+    registry = st.session_state.setdefault("visual_plot_registry", {})
+    if new_name in registry and new_name != old_name:
+        raise ValueError(f"A plot named {new_name!r} already exists.")
+    figure = registry.pop(old_name)
+    registry[new_name] = figure
+    ratios = st.session_state.setdefault("visual_plot_ratio_prefixes", {})
+    if old_name in ratios:
+        ratios[new_name] = ratios.pop(old_name)
+    for key in ("latest_plot_name", "visual_plot_target"):
+        if st.session_state.get(key) == old_name:
+            st.session_state[key] = new_name
+    return f"Renamed plot to **{new_name}**."
+
 _active_plot_message = None
 _pending_plot_completion = None
 
 def _record_plot(figure, plot_type, legacy_key):
     """Add a new named plot by default, or replace a target for an explicit update."""
     global _pending_plot_completion
-    figure = apply_plot_style(figure, plot_style)
+    figure = apply_plot_style(figure, plot_style, include_marker_style=False)
+    caption_groups_seen = set()
+    for trace in figure.data:
+        trace_name = str(getattr(trace, "name", ""))
+        source_name = next((
+            name for name in sorted(source_marker_styles, key=len, reverse=True)
+            if len(source_marker_styles) == 1
+            or trace_name == name
+            or trace_name.startswith(f"{name} ·")
+            or f", {name} ·" in trace_name
+        ), None)
+        if source_name is None:
+            continue
+        source_config = source_layer_configs.get(source_name, {})
+        marker_style = source_marker_styles[source_name]
+        legend_group = str(getattr(trace, "legendgroup", "") or "")
+        if legend_group in {"datadive_color", "datadive_style"}:
+            grouping_kind = "color" if legend_group == "datadive_color" else "marker"
+            grouping_field = source_config.get("color_field" if grouping_kind == "color" else "style_field")
+            group_key = f"{source_name} · {grouping_kind}"
+            trace.legendgroup = group_key
+            if group_key not in caption_groups_seen:
+                trace.legendgrouptitle = {"text": f"{source_name} · {grouping_kind.title()}: {grouping_field}"}
+                caption_groups_seen.add(group_key)
+        elif getattr(trace, "showlegend", False):
+            group_key = f"{source_name} · data · {legend_group or trace_name}"
+            trace.legendgroup = group_key
+            if group_key not in caption_groups_seen:
+                caption_title = source_name
+                if source_config.get("color_field"):
+                    caption_title += f" · Color: {source_config['color_field']}"
+                if source_config.get("style_field"):
+                    caption_title += f" · Marker: {source_config['style_field']}"
+                trace.legendgrouptitle = {"text": caption_title}
+                caption_groups_seen.add(group_key)
+        if getattr(trace, "marker", None) is not None:
+            marker_update = {"line": {"color": marker_style["edge"], "width": marker_style["edge_width"]}}
+            if source_config.get("style_field") is None:
+                marker_update["symbol"] = marker_style["symbol"]
+            if source_config.get("color_field") is None:
+                marker_update["color"] = marker_style["color"]
+            marker_size = getattr(trace.marker, "size", None)
+            if marker_size is None or isinstance(marker_size, (int, float)):
+                marker_update["size"] = marker_style["size"]
+            trace.marker.update(marker_update)
+        if source_config.get("color_field") is None and getattr(trace, "type", None) == "scatter":
+            trace.line.color = marker_style["color"]
     ratio_prefixes = st.session_state.setdefault("visual_plot_ratio_prefixes", {})
     action = st.session_state.pop("_pending_plot_action", "create")
     if action == "update" and plot_registry:
@@ -480,7 +630,7 @@ def _plot_action_button(label, *, key):
     action_cols = st.columns(2)
     with action_cols[0]:
         create_clicked = st.button(
-            "Create new plot", type="primary", key=f"{key}_create", use_container_width=True,
+            "Create new plot", type="primary", key=f"{key}_create", width="stretch",
         )
     target = None
     with action_cols[1]:
@@ -490,7 +640,7 @@ def _plot_action_button(label, *, key):
                 st.session_state["visual_plot_target"] = plot_names[0]
             target = st.selectbox("Selected plot", plot_names, key=f"{key}_target", label_visibility="collapsed")
         update_clicked = st.button(
-            "Update selected plot", key=f"{key}_update", use_container_width=True,
+            "Update selected plot", key=f"{key}_update", width="stretch",
             disabled=not plot_registry,
         )
     if create_clicked:
@@ -506,22 +656,6 @@ def _plot_action_button(label, *, key):
         _active_plot_message.info(f"⏳ Updating and displaying **{target}**…")
         return True
     return False
-
-
-with plot_control_box:
-    plot_style = render_plot_style_controls()
-_plot_style_signature = tuple(sorted(plot_style.items()))
-_previous_plot_style_signature = st.session_state.get("visual_plot_style_signature")
-_plot_style_changed = (
-    _previous_plot_style_signature is not None
-    and _previous_plot_style_signature != _plot_style_signature
-)
-if _previous_plot_style_signature != _plot_style_signature:
-    for _plot_name, _figure in list(plot_registry.items()):
-        plot_registry[_plot_name] = apply_plot_style(_figure, plot_style)
-    st.session_state["visual_plot_style_signature"] = _plot_style_signature
-if _plot_style_changed and plot_registry:
-    st.success(f"Plot styling updated across {len(plot_registry)} saved plot(s).")
 
 
 def _render_error_bar_controls(key_prefix, numeric_columns, *, element_plot=False):
@@ -822,11 +956,25 @@ for start in range(0, len(plot_mode_options), 3):
                 st.caption(description)
                 if not is_active and st.button(
                     "Choose", key=f"choose_plot_mode_{mode_key}",
-                    type="secondary", use_container_width=True,
+                    type="secondary", width="stretch",
                 ):
                     st.session_state.visualization_plot_mode = mode
                     # Stop this run immediately so earlier cards cannot retain the old active frame.
                     st.rerun()
+
+plot_style = render_plot_style_controls(include_marker_controls=False)
+_plot_style_signature = tuple(sorted(plot_style.items()))
+_previous_plot_style_signature = st.session_state.get("visual_plot_style_signature")
+_plot_style_changed = (
+    _previous_plot_style_signature is not None
+    and _previous_plot_style_signature != _plot_style_signature
+)
+if _previous_plot_style_signature != _plot_style_signature:
+    for _plot_name, _figure in list(plot_registry.items()):
+        plot_registry[_plot_name] = apply_plot_style(_figure, plot_style, include_marker_style=False)
+    st.session_state["visual_plot_style_signature"] = _plot_style_signature
+if _plot_style_changed and plot_registry:
+    st.success(f"Plot styling updated across {len(plot_registry)} saved plot(s).")
 
 settings_column, stack_column = st.columns([1.15, 2])
 with settings_column:
@@ -1470,7 +1618,7 @@ with stack_column:
             if linked_values:
                 matched = df[df[link_sample_column].astype("string").isin([str(value) for value in linked_values])]
                 st.write(f"Selected samples: {', '.join(map(str, linked_values[:20]))}" + (" …" if len(linked_values) > 20 else ""))
-                st.dataframe(matched, use_container_width=True, hide_index=True)
+                st.dataframe(matched, width="stretch", hide_index=True)
                 if st.button("Clear linked selection", key="clear_linked_plot_samples"):
                     st.session_state["linked_plot_samples"] = {"dataset": selected_name, "values": []}
                     st.session_state["linked_plot_selection_revision"] = st.session_state.get("linked_plot_selection_revision", 0) + 1
@@ -1533,7 +1681,7 @@ with stack_column:
                             trace.unselected = {"marker": {"opacity": 0.18}}
                 selection = st.plotly_chart(
                     display_figure,
-                    use_container_width=False,
+                    width="content",
                     key=chart_key,
                     on_select="rerun" if link_sample_column else "ignore",
                     selection_mode=("points", "box", "lasso") if link_sample_column else None,
@@ -1562,23 +1710,36 @@ with stack_column:
                             "values": list(dict.fromkeys(selected_values)),
                         }
                 export_name = re.sub(r"[^A-Za-z0-9._-]+", "_", stack_name).strip("_").lower() or "datadive_plot"
-                format_col, export_col = st.columns([1.15, 1])
-                if export_bytes:
-                    with format_col:
+                plot_token = hashlib.sha1(stack_name.encode()).hexdigest()[:12]
+                rename_clicked = False
+                delete_clicked = False
+                with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
+                    if export_bytes:
                         export_format = st.selectbox(
                             "Export format", ["PNG", "PDF"],
-                            key=f"plot_export_format_{hashlib.sha1(stack_name.encode()).hexdigest()[:12]}",
-                            label_visibility="collapsed",
+                            key=f"plot_export_format_{plot_token}",
+                            label_visibility="collapsed", width=110,
                         )
-                    extension = export_format.lower()
-                    with export_col:
+                        extension = export_format.lower()
                         st.download_button(
                             "📤 Export", data=export_bytes[extension],
                             file_name=f"{export_name}.{extension}",
                             mime="image/png" if extension == "png" else "application/pdf",
-                            key=f"plot_export_{hashlib.sha1(stack_name.encode()).hexdigest()[:12]}",
-                            use_container_width=True,
+                            key=f"plot_export_{plot_token}", width=110,
                         )
+                    rename_clicked = st.button("Rename", key=f"rename_visual_plot_{plot_token}", width=90)
+                    delete_clicked = st.button("❌ Delete", key=f"delete_visual_plot_{plot_token}", width=100)
+                prompt_id = f"rename_visual_plot_{plot_token}"
+                if rename_clicked:
+                    request_name_prompt(prompt_id, stack_name)
+                rename_notice = render_name_prompt(
+                    prompt_id, title="Rename plot", label="Plot name", default_name=stack_name,
+                    on_submit=lambda new_name, current=stack_name: _rename_visual_plot(current, new_name),
+                )
+                if rename_notice:
+                    st.success(rename_notice)
+                if delete_clicked:
+                    _confirm_visual_plot_delete(stack_name)
                 if export_error:
                     st.error(f"Could not prepare PNG/PDF exports: {export_error}")
     else:

@@ -6,7 +6,6 @@ import inspect
 from pathlib import Path
 
 import streamlit as st
-from streamlit.components.v1 import html as components_html
 from utils.deployment import is_ephemeral_hosted_mode
 from utils.workspace import load_local_workspace_gallery
 
@@ -53,6 +52,20 @@ def render_powered_badge(label: str, url: str, kind: str):
 def render_sidebar_navigation():
     caller_file = inspect.currentframe().f_back.f_globals.get("__file__", "")
     current_page = Path(caller_file).stem
+    previous_page = st.session_state.get("_datadive_last_page")
+    if current_page == "12_Project" and previous_page != current_page:
+        # Clear project dialogs left open while navigating away. Preserve only
+        # the dialog explicitly requested by a sidebar action on this route.
+        sidebar_action = st.session_state.get("_project_sidebar_action")
+        if sidebar_action != "add_dataset":
+            st.session_state["_show_project_add_choice"] = False
+        if sidebar_action != "new":
+            st.session_state["_show_new_project_dialog"] = False
+        if sidebar_action != "save":
+            st.session_state["_show_project_save_dialog"] = False
+        if sidebar_action != "load":
+            st.session_state["_show_project_load"] = False
+    st.session_state["_datadive_last_page"] = current_page
     if is_ephemeral_hosted_mode():
         st.warning(
             "Hosted session: uploaded files are sent to and processed on the DataDive server. "
@@ -66,10 +79,6 @@ def render_sidebar_navigation():
         [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] {
             font-size: 1.14rem !important;
             line-height: 1.4 !important;
-        }
-        [data-testid="stSidebar"] .st-key-sidebar-project-link {
-            margin-top:.4rem;
-            margin-bottom:.7rem;
         }
         [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"],
         [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"] p {
@@ -118,7 +127,49 @@ def render_sidebar_navigation():
             color:#7a828b !important;
             opacity:1 !important;
         }
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] details > summary {
+        [data-testid="stMainBlockContainer"] { padding-bottom:3.5rem !important; }
+        .datadive-global-footer {
+            position:fixed;
+            right:1rem;
+            bottom:.5rem;
+            z-index:9999;
+            max-width:calc(100vw - 2rem);
+            padding:.45rem .75rem;
+            border:1px solid rgba(120,130,140,.18);
+            border-radius:.5rem;
+            background:rgba(255,255,255,.96);
+            box-shadow:0 2px 10px rgba(20,35,50,.08);
+            color:#536273;
+            font-size:.78rem;
+            line-height:1.35;
+            text-align:right;
+        }
+        .datadive-global-footer a { color:#123B63; text-decoration:none; }
+        .datadive-global-footer a:hover { text-decoration:underline; }
+        @media (max-width:700px) {
+            .datadive-global-footer { left:.5rem; right:.5rem; text-align:center; font-size:.72rem; }
+        }
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] details > summary {
+            background:#D99219 !important;
+            color:#fff !important;
+            border:0 !important;
+            border-radius:4px !important;
+            padding:8px 10px !important;
+            min-height:2.3rem;
+            box-sizing:border-box;
+            font-weight:700 !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] details > summary:hover {
+            background:#C47E12 !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] details > summary p,
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] details > summary span,
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] details > summary svg {
+            color:#fff !important;
+            fill:#fff !important;
+            font-weight:700 !important;
+        }
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] details > summary {
             background:#123B63 !important;
             color:#fff !important;
             border:0 !important;
@@ -128,32 +179,12 @@ def render_sidebar_navigation():
             box-sizing:border-box;
             font-weight:700 !important;
         }
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] details > summary:hover {
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] details > summary:hover {
             background:#0D2F50 !important;
         }
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] details > summary p,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] details > summary span,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] details > summary svg {
-            color:#fff !important;
-            fill:#fff !important;
-            font-weight:700 !important;
-        }
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary {
-            background:#9CA9A3 !important;
-            color:#fff !important;
-            border:0 !important;
-            border-radius:4px !important;
-            padding:8px 10px !important;
-            min-height:2.3rem;
-            box-sizing:border-box;
-            font-weight:700 !important;
-        }
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary:hover {
-            background:#899991 !important;
-        }
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary p,
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary span,
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] details > summary svg {
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] details > summary p,
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] details > summary span,
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] details > summary svg {
             color:#fff !important;
             fill:#fff !important;
             font-weight:700 !important;
@@ -168,12 +199,11 @@ def render_sidebar_navigation():
             box-sizing:border-box;
             font-weight:700 !important;
         }
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"],
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"],
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"],
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"],
         [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"],
         [data-testid="stSidebar"] .st-key-sidebar-visualize-group [data-testid="stExpander"],
-        [data-testid="stSidebar"] .st-key-sidebar-documentation-group [data-testid="stExpander"],
-        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] {
+        [data-testid="stSidebar"] .st-key-sidebar-documentation-group [data-testid="stExpander"] {
             margin-bottom:.5rem;
         }
         [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] details > summary:hover {
@@ -186,13 +216,13 @@ def render_sidebar_navigation():
             fill:#fff !important;
             font-weight:700 !important;
         }
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] [data-testid="stVerticalBlock"],
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] [data-testid="stVerticalBlock"],
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] [data-testid="stVerticalBlock"],
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] [data-testid="stVerticalBlock"],
         [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] [data-testid="stVerticalBlock"] {
             gap:.5rem !important;
         }
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] [data-testid="stButton"] button,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] [data-testid="stButton"] button,
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] [data-testid="stButton"] button,
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] [data-testid="stButton"] button,
         [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] [data-testid="stButton"] button {
             display:flex !important;
             justify-content:flex-start !important;
@@ -208,17 +238,17 @@ def render_sidebar_navigation():
             height:1.6rem !important;
             line-height:1.4 !important;
         }
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] [data-testid="stButton"] button > div,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] [data-testid="stButton"] button > div,
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] [data-testid="stButton"] button > div,
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] [data-testid="stButton"] button > div,
         [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] [data-testid="stButton"] button > div,
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] [data-testid="stButton"] button > div > span,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] [data-testid="stButton"] button > div > span,
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] [data-testid="stButton"] button > div > span,
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] [data-testid="stButton"] button > div > span,
         [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] [data-testid="stButton"] button > div > span {
             justify-content:flex-start !important;
             width:100% !important;
         }
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] [data-testid="stButton"] button p,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] [data-testid="stButton"] button p,
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] [data-testid="stButton"] button p,
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] [data-testid="stButton"] button p,
         [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] [data-testid="stButton"] button p {
             font-size:1.14rem !important;
             line-height:1.4 !important;
@@ -226,14 +256,14 @@ def render_sidebar_navigation():
             width:100%;
             margin:0 !important;
         }
-        [data-testid="stSidebar"] .st-key-sidebar_manage_library [data-testid="stExpander"] [data-testid="stButton"] button:hover,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] [data-testid="stButton"] button:hover,
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] [data-testid="stButton"] button:hover,
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] [data-testid="stButton"] button:hover,
         [data-testid="stSidebar"] .st-key-sidebar_edit_actions [data-testid="stExpander"] [data-testid="stButton"] button:hover {
             background:#f0f2f6 !important;
             color:#31333F !important;
         }
         [data-testid="stSidebar"] .st-key-sidebar-visualize-group [data-testid="stExpander"] details > summary {
-            background:#D99219 !important;
+            background:#078579 !important;
             color:#fff !important;
             border:0 !important;
             border-radius:4px !important;
@@ -243,15 +273,16 @@ def render_sidebar_navigation():
             font-weight:700 !important;
         }
         [data-testid="stSidebar"] .st-key-sidebar-visualize-group [data-testid="stExpander"] details > summary:hover,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] details > summary:hover {
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] details > summary:hover,
+        [data-testid="stSidebar"] .st-key-sidebar-project-group [data-testid="stExpander"] details > summary:hover {
             filter:brightness(.92);
         }
         [data-testid="stSidebar"] .st-key-sidebar-visualize-group [data-testid="stExpander"] details > summary p,
         [data-testid="stSidebar"] .st-key-sidebar-visualize-group [data-testid="stExpander"] details > summary span,
         [data-testid="stSidebar"] .st-key-sidebar-visualize-group [data-testid="stExpander"] details > summary svg,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] details > summary p,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] details > summary span,
-        [data-testid="stSidebar"] .st-key-sidebar-geopackage-group [data-testid="stExpander"] details > summary svg {
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] details > summary p,
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] details > summary span,
+        [data-testid="stSidebar"] .st-key-sidebar-datasets-group [data-testid="stExpander"] details > summary svg {
             color:#fff !important;
             fill:#fff !important;
             font-weight:700 !important;
@@ -280,59 +311,40 @@ def render_sidebar_navigation():
             unsafe_allow_html=True,
         )
 
-        with st.container(key="sidebar-project-link"):
-            st.page_link("pages/12_Project.py", label="Project workspace", icon="📁")
-
-        with st.container(key="sidebar_manage_library"):
-            with st.expander("Manage library", expanded=True):
-                if st.button("📚 Dataset library", key="sidebar_dataset_library", use_container_width=True):
-                    st.session_state.manage_open_section = None
-                    st.session_state.library_persistence_mode = None
-                    st.switch_page("pages/3_Database_Handling.py")
-                for label, mode in (("💾 Save library", "save"), ("📥 Load library", "load"), ("↻ Reset library", "reset")):
-                    if st.button(label, key=f"sidebar_library_{mode}", use_container_width=True):
-                        st.session_state.manage_open_section = None
-                        st.session_state.library_persistence_mode = mode
-                        st.switch_page("pages/3_Database_Handling.py")
-
-        with st.container(key="sidebar-geopackage-group"):
-            with st.expander("GeoPackage database", expanded=True):
-                if st.button("🗃️ Open database", key="sidebar_relational_open_database", use_container_width=True):
-                    st.session_state.relational_active_section = "Browse & use data"
-                    if current_page == "11_Relational_Database":
-                        st.rerun()
-                    else:
-                        st.switch_page("pages/11_Relational_Database.py")
-                relational_sections = (
-                    ("🏗️ Structure & import", "Structure & import"),
-                    ("🔎 Browse & use data", "Browse & use data"),
-                )
-                for label, section in relational_sections:
-                    if st.button(label, key=f"sidebar_relational_{section}", use_container_width=True):
-                        st.session_state.relational_active_section = section
-                        if current_page == "11_Relational_Database":
+        with st.container(key="sidebar-project-group"):
+            with st.expander("Project", expanded=True):
+                st.page_link("pages/12_Project.py", label="Workspace", icon="🏠")
+                for label, action in (("✨ New project", "new"), ("💾 Save project", "save"), ("📁 Load project", "load")):
+                    if st.button(label, key=f"sidebar_project_{action}", width="stretch"):
+                        st.session_state["_project_sidebar_action"] = action
+                        if current_page == "12_Project":
                             st.rerun()
-                        else:
-                            st.switch_page("pages/11_Relational_Database.py")
+                        st.switch_page("pages/12_Project.py")
+                if st.button("➕ Add dataset", key="sidebar_project_add_dataset", width="stretch"):
+                    st.session_state["_project_sidebar_action"] = "add_dataset"
+                    if current_page == "12_Project":
+                        st.rerun()
+                    st.switch_page("pages/12_Project.py")
 
-        with st.container(key="sidebar_edit_actions"):
-            with st.expander("Edit datasets", expanded=True):
+        with st.container(key="sidebar-datasets-group"):
+            with st.expander("Datasets", expanded=True):
                 edit_actions = (
                     ("🧭 Map columns", "Map"),
                     ("🔎 Filter rows", "Query"),
                     ("✏️ Edit values", "Edit"),
                     ("🧹 Clean data", "Clean"),
-                    ("📊 Calculate", "Calculate"),
+                    ("Calculate", "Calculate"),
                 )
                 for label, mode in edit_actions:
-                    if st.button(label, key=f"sidebar_edit_action_{mode.lower()}", use_container_width=True):
+                    action_icon = ":material/calculate:" if mode == "Calculate" else None
+                    if st.button(label, key=f"sidebar_edit_action_{mode.lower()}", width="stretch", icon=action_icon):
                         st.session_state.manage_edit_mode = mode
                         st.session_state.library_persistence_mode = None
                         st.switch_page("pages/4_Edit_Datasets.py")
 
         with st.container(key="sidebar-visualize-group"):
             with st.expander("Visualize", expanded=True):
-                st.page_link("pages/7_Visualizations.py", label="Plots & diagrams", icon="📊")
+                st.page_link("pages/7_Visualizations.py", label="Plots & diagrams", icon="📈")
                 st.page_link("pages/8_Batch_Plotting.py", label="Batch plotting", icon="🧩")
                 st.page_link("pages/8_Statistical_Analysis.py", label="Statistical analysis", icon="📈")
 
@@ -377,11 +389,7 @@ def render_sidebar_navigation():
           }, true);
         }
         </script>""".replace("%CURRENT_PAGE%", current_page)
-    components_html(
-        sidebar_script,
-        height=0,
-        scrolling=False,
-    )
+    st.html(sidebar_script, unsafe_allow_javascript=True)
 
     # Home already has a large brand lockup. Keep a smaller, clickable logo
     # above the content on every other page for a consistent route home.
@@ -397,3 +405,11 @@ def render_sidebar_navigation():
             '</a></div>',
             unsafe_allow_html=True,
         )
+    st.markdown(
+        '<div class="datadive-global-footer">'
+        'Created by <a href="https://romaintilhac.github.io/" target="_blank">Romain Tilhac</a> · '
+        'v0.6.0 · 18 December 2026 · '
+        '<a href="https://github.com/romaintilhac/DataDive" target="_blank">DataDive on GitHub</a>'
+        '</div>',
+        unsafe_allow_html=True,
+    )

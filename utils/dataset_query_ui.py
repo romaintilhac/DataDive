@@ -9,6 +9,7 @@ from utils.data_status_ui import render_current_data_status
 from utils.dataset_registry import dataset_display_name, ensure_dataset_registry, register_dataset
 from utils.dataset_library_ui import export_dataset_bytes
 from utils.navigation import render_section_description
+from utils.name_prompt import render_name_prompt, request_name_prompt
 
 
 def _prefill_text_filter(text_key, detected_key):
@@ -124,7 +125,7 @@ def render_dataset_query():
 
     _, reset_col = st.columns([5, 1])
     with reset_col:
-        if st.button("↺ Reset filters", key="query_clear_all", type="secondary", use_container_width=True):
+        if st.button("↺ Reset filters", key="query_clear_all", type="secondary", width="stretch"):
             st.session_state.query_filter_rules = []
             st.session_state.pop("analysis_data", None)
             st.session_state.pop("processed_data", None)
@@ -315,7 +316,7 @@ def render_dataset_query():
     st.success(f"Query result: {len(filtered_df):,} of {len(source_df):,} rows")
     render_current_data_status(filtered_df)
     with st.expander("Preview matching rows", expanded=True):
-        st.dataframe(filtered_df.head(30), use_container_width=True, hide_index=True)
+        st.dataframe(filtered_df.head(30), width="stretch", hide_index=True)
 
     query_name_key = f"query_result_name_{hashlib.sha1(scope.encode('utf-8')).hexdigest()[:10]}"
     filter_choices = [
@@ -357,7 +358,7 @@ def render_dataset_query():
                 )
                 if st.button(
                     "❌ Delete matching rows", key=f"query_delete_rows_{query_action_token}",
-                    type="secondary", use_container_width=True,
+                    type="secondary", width="stretch",
                     disabled=(scope == "All datasets" or not active_rules or filtered_df.empty
                               or len(filtered_df) == len(source_df) or not confirm_delete),
                 ):
@@ -377,49 +378,54 @@ def render_dataset_query():
                 st.caption("Choose one dataset above to duplicate it.")
             else:
                 st.caption("Create a full copy of the selected source dataset.")
-                duplicate_name = st.text_input(
-                    "Copy name", value=f"{scope} (copy)", key=f"query_duplicate_name_{query_name_key}",
-                    label_visibility="collapsed", placeholder="Name the copy",
-                )
-                if st.button(
+                duplicate_clicked = st.button(
                     "Duplicate dataset", key=f"query_duplicate_{query_name_key}",
-                    type="secondary", use_container_width=True,
-                    disabled=scope == "All datasets" or not duplicate_name.strip(),
-                ):
+                    type="secondary", width="stretch",
+                    disabled=scope == "All datasets",
+                )
+                duplicate_prompt = f"query_duplicate_{query_name_key}"
+                if duplicate_clicked:
+                    request_name_prompt(duplicate_prompt, f"{scope} (copy)")
+                def save_duplicate(name):
                     saved_name = register_dataset(
-                        library[scope]["data"].copy(), duplicate_name,
+                        library[scope]["data"].copy(), name,
                         f"Duplicate of {scope}",
                         metadata_columns=list(library[scope].get("metadata_columns", [])),
                     )
-                    st.success(f"Created **{saved_name}** as a copy of **{scope}**.")
-                    st.rerun()
+                    return f"Created **{saved_name}** as a copy of **{scope}**."
+                notice = render_name_prompt(duplicate_prompt, title="Duplicate dataset", label="Copy name", default_name=f"{scope} (copy)", on_submit=save_duplicate)
+                if notice:
+                    st.success(notice)
     with save_col:
         with st.container(border=True):
             st.markdown("**Save matching rows as new**")
             st.caption("Keep this filtered subset as a separate dataset.")
-            query_name = st.text_input(
-                "New dataset name", value=default_query_name, key=query_name_key,
-                label_visibility="collapsed",
-            )
-            if st.button(
+            query_clicked = st.button(
                 "Save as new dataset", type="primary",
-                key=f"save_query_result_dataset_{query_name_key}", use_container_width=True,
-                disabled=not query_name.strip(),
-            ):
+                key=f"save_query_result_dataset_{query_name_key}", width="stretch",
+            )
+            query_prompt = f"query_result_{query_name_key}"
+            if query_clicked:
+                request_name_prompt(query_prompt, default_query_name)
+            def save_query_result(name):
                 saved_name = register_dataset(
-                    filtered_df.copy(), query_name,
+                    filtered_df.copy(), name,
                     f"Query result from {scope}",
                     metadata_columns=list(query_metadata_columns | {"Dataset_Name"}),
                 )
-                st.success(f"Saved **{saved_name}** with {len(filtered_df):,} rows. It is now available in the shared dataset library.")
-                st.rerun()
-            export_format = st.selectbox(
-                "Export format", ["CSV", "Excel"], key=f"query_export_format_{query_name_key}"
-            )
-            export_data, export_ext, export_mime = export_dataset_bytes(filtered_df, export_format)
-            st.download_button(
-                "Download query result", export_data,
-                f"query_result.{export_ext}", export_mime,
-                key=f"download_dataset_query_{query_name_key}",
-                use_container_width=True,
-            )
+                return f"Saved **{saved_name}** with {len(filtered_df):,} rows. It is now available in the shared dataset library."
+            notice = render_name_prompt(query_prompt, title="Save query result", label="Dataset name", default_name=default_query_name, on_submit=save_query_result)
+            if notice:
+                st.success(notice)
+            with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
+                export_format = st.selectbox(
+                    "Export format", ["CSV", "Excel"],
+                    key=f"query_export_format_{query_name_key}", label_visibility="collapsed", width=110,
+                )
+                export_data, export_ext, export_mime = export_dataset_bytes(filtered_df, export_format)
+                st.download_button(
+                    "Export", export_data,
+                    f"query_result.{export_ext}", export_mime,
+                    key=f"download_dataset_query_{query_name_key}",
+                    width=110,
+                )

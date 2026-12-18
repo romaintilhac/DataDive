@@ -164,7 +164,9 @@ def create_new_project() -> None:
         if key.startswith(("query_filter_", "query_result_name_", "query_duplicate_name_")):
             st.session_state.pop(key, None)
     st.session_state["_dataset_library_autoload_attempted"] = True
-    st.session_state["_pyrolite_reference_seed_attempted"] = False
+    # A newly created project starts empty; the user can opt into the bundled
+    # reference dataset explicitly from the project creation dialog.
+    st.session_state["_pyrolite_reference_seed_attempted"] = True
     st.session_state["_workspace_gallery_autoload_attempted"] = True
     st.session_state.pop("_workspace_backup_download", None)
     st.session_state.pop("_workspace_backup_download_name", None)

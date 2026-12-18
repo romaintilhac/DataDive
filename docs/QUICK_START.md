@@ -30,12 +30,16 @@ Open **Data mapping** and select the imported dataset. Identify the sample ident
 
 ## 4. Make a plot
 
-Open **Plots & diagrams** and choose the dataset. For a first plot, use a binary diagram and select two numeric fields, such as `SiO2` and `MgO`. Color by a metadata field such as `Lithology` if the dataset contains one. Choose **Create new plot**. Open **Plot recipes** at the top of the page to download those settings as JSON if you want to reuse them with the same data view. Use **Batch plotting** when you want several axis combinations or datasets in one panel figure.
+Open **Plots & diagrams** and choose the dataset. For a first plot, use a binary diagram and select two numeric fields, such as `SiO2` and `MgO`. Color by a metadata field such as `Lithology` if the dataset contains one. Choose **Create new plot**. The small format menu beside **Export** offers PNG or PDF. Open **Plot recipes** at the top of the page to download those settings as JSON if you want to reuse them with the same data view. Use **Batch plotting** when you want several axis combinations or datasets in one panel figure; its export menu offers HTML, PNG, and PDF.
 
 If the table has a `Sample` field, select points with the chart's click, box, or lasso tools to show matching rows and highlight the same labels in compatible plots. This visual selection does not filter or edit data; repeated sample labels can match multiple rows. For optional QC flags, open **Data processing and validation → Optional data quality review · flags only**. Choose fields and bounds deliberately; the checks only report flags. In **Manage library**, expand a dataset and open **Dataset history** to see recorded add/replace actions and source details. The [user guide](USER_GUIDE.md) explains the inspiration and limitations of each tool.
 
 ## 5. Keep your work
 
-Datasets stay in the current app session while you work. In **Manage library**, save or download a library backup. Plot workspace backups can also include the plot stack and dataset library. Hosted sessions offer downloads; local runs can save persistent archives on your computer. Hosted work is session-scoped, so download backups before the session ends.
+Use **Project → Workspace** in the sidebar. The compact action row offers **New project**, **Save**, and **Load**. **Save** asks for a project name and stores a named ZIP archive locally; in the hosted app, use the offered download to keep a copy. The project backup includes your datasets, relational GeoPackage databases, and saved plots. Choosing **Load** opens the ZIP upload and replacement confirmation.
+
+The **Dataset overview** tab shows the flat datasets in the project. **Database navigation** lets you browse linked records from a relational database in the project and export a table or selection as CSV or Excel. The export format menu sits beside the **Export** button; other table exports use the same CSV/Excel choice.
+
+**New project** asks for a name and whether to include the built-in Pyrolite reference dataset. Creating it clears the current session’s datasets, relational databases, and saved plots. Save or download a backup first if you need that work. Hosted work is session-scoped, so download project backups before the session ends.
 
 For detailed workflows, see the [user guide](USER_GUIDE.md). For linked sample and measurement records, see the [relational database guide](RELATIONAL_DATABASE.md).

@@ -9,14 +9,149 @@ from utils.workspace import (
     save_workspace_locally,
     serialize_workspace,
 )
+from utils.dataset_library_ui import render_dataset_library
+from utils.project_database_ui import render_project_database_navigation
+from utils.dataset_registry import include_builtin_pyrolite_reference_dataset
+
+
+@st.dialog("New project", width="large")
+def _render_new_project_dialog():
+    project_name = st.text_input(
+        "Project name", key="new_project_name_input",
+    )
+    include_pyrolite = st.checkbox(
+        "Include built-in Pyrolite reference dataset",
+        value=False,
+        key="new_project_include_pyrolite",
+    )
+    backup_acknowledged = _render_project_backup_safeguard("new_project")
+    st.caption("Creating a new project clears the current session’s datasets and saved plots.")
+    create_col, cancel_col = st.columns(2, gap="small")
+    with create_col:
+        create_clicked = st.button(
+            "Create project", type="primary", key="new_project_confirm",
+            width="stretch", disabled=not backup_acknowledged,
+        )
+    with cancel_col:
+        cancel_clicked = st.button("Cancel", key="new_project_cancel", width="stretch")
+    if cancel_clicked:
+        st.session_state.pop("_show_new_project_dialog", None)
+        st.rerun()
+    if create_clicked:
+        if not project_name.strip():
+            st.error("Enter a project name.")
+            return
+        create_new_project()
+        st.session_state["project_name"] = project_name.strip()
+        if include_pyrolite:
+            include_builtin_pyrolite_reference_dataset()
+        st.session_state["_project_workspace_tab_default"] = "Dataset overview"
+        st.session_state["_project_workspace_tabs_generation"] = int(
+            st.session_state.get("_project_workspace_tabs_generation", 0)
+        ) + 1
+        st.session_state.pop("_show_new_project_dialog", None)
+        st.rerun()
+
+
+def _open_new_project_dialog():
+    st.session_state["new_project_name_input"] = "DataDive project"
+    st.session_state["new_project_include_pyrolite"] = False
+    st.session_state["new_project_backup_ack"] = False
+    st.session_state.pop("new_project_saved_notice", None)
+    st.session_state["_show_new_project_dialog"] = True
+
+
+def _render_project_backup_safeguard(key_prefix: str) -> bool:
+    st.markdown("**Protect the current project before continuing**")
+    st.caption("Save it on this computer or download a ZIP backup before replacing the current session.")
+    current_name = str(st.session_state.get("project_name", "DataDive project") or "DataDive project").strip()
+    current_backup = serialize_workspace(project_name=current_name)
+    save_col, download_col = st.columns(2, gap="small")
+    with save_col:
+        if hosted:
+            st.button("💾 Save current project", key=f"{key_prefix}_save_current", disabled=True, width="stretch")
+            st.caption("Local saving is unavailable in hosted sessions.")
+        elif st.button("💾 Save current project", key=f"{key_prefix}_save_current", width="stretch"):
+            try:
+                path = save_workspace_locally(current_backup, current_name)
+                st.session_state[f"{key_prefix}_saved_notice"] = f"Current project saved to {path}."
+            except Exception as exc:
+                st.error(f"Could not save current project: {exc}")
+    with download_col:
+        st.download_button(
+            "⬇️ Download current project",
+            data=current_backup,
+            file_name=project_archive_filename(current_name),
+            mime="application/zip",
+            key=f"{key_prefix}_download_current",
+            width="stretch",
+        )
+    saved_notice = st.session_state.get(f"{key_prefix}_saved_notice")
+    if saved_notice:
+        st.success(saved_notice)
+    return st.checkbox(
+        "I have saved or downloaded a backup, or I don’t need one",
+        key=f"{key_prefix}_backup_ack",
+    )
+
+
+def _open_project_load():
+    st.session_state["project_load_backup_ack"] = False
+    st.session_state["project_page_confirm_restore"] = False
+    st.session_state.pop("project_load_saved_notice", None)
+    st.session_state["_show_project_load"] = True
+
+
+@st.dialog("Save project", width="small")
+def _render_project_save_dialog():
+    project_name = st.text_input(
+        "Project name",
+        key="project_save_dialog_name",
+    ).strip()
+    backup_data = serialize_workspace(project_name=project_name) if project_name else None
+    save_col, download_col, close_col = st.columns(3, gap="small")
+    with save_col:
+        save_clicked = st.button(
+            "💾 Save project", type="primary", key="project_save_dialog_save",
+            width="stretch", disabled=not project_name,
+        )
+    with download_col:
+        st.download_button(
+            "⬇️ Download backup",
+            data=backup_data or b"",
+            file_name=project_archive_filename(project_name or "DataDive project"),
+            mime="application/zip",
+            key="project_save_dialog_download",
+            width="stretch",
+            disabled=not project_name,
+        )
+    with close_col:
+        close_clicked = st.button("Close", key="project_save_dialog_close", width="stretch")
+    if close_clicked:
+        st.session_state.pop("_show_project_save_dialog", None)
+        st.rerun()
+    if save_clicked:
+        try:
+            st.session_state["project_name"] = project_name
+            st.session_state["_workspace_backup_download"] = backup_data
+            if hosted:
+                notice = "Project backup is ready to download."
+            else:
+                saved_path = save_workspace_locally(backup_data, project_name)
+                notice = f"Project saved to {saved_path}."
+            st.session_state["_project_save_dialog_notice"] = notice
+        except Exception as exc:
+            st.error(f"Could not save project: {exc}")
+    notice = st.session_state.get("_project_save_dialog_notice")
+    if notice:
+        st.success(notice)
 
 
 render_sidebar_navigation()
 st.title("📁 Project workspace")
 render_page_intro(
-    "A project contains your dataset library and saved plots. Save it on this computer or download a backup to move it elsewhere."
+    "A project contains your datasets and saved plots. Save it on this computer or download a backup to move it elsewhere."
 )
-st.page_link("pages/3_Database_Handling.py", label="Open dataset library →")
 
 hosted = is_ephemeral_hosted_mode()
 if st.session_state.get("workspace_load_error"):
@@ -25,93 +160,88 @@ if st.session_state.get("workspace_load_error"):
 pending_name = st.session_state.pop("_pending_project_name", None)
 if pending_name:
     st.session_state["project_name"] = pending_name
-    st.session_state["new_project_name"] = pending_name
-st.text_input(
-    "Project name",
-    key="project_name",
-    placeholder="e.g. Iceland geochemistry",
-    help="Used for the project ZIP filename and the local saved project name.",
-)
 
-st.subheader("Save project")
-st.markdown(
-    "Save the current library and plot gallery together. On the hosted app, download a backup to keep it between sessions."
-)
-if st.button("Save project", type="primary", key="project_page_save"):
-    try:
-        backup_data = serialize_workspace()
-        st.session_state["_workspace_backup_download"] = backup_data
-        if hosted:
-            st.success("Project backup is ready to download.")
+sidebar_action = st.session_state.pop("_project_sidebar_action", None)
+if sidebar_action == "new":
+    _open_new_project_dialog()
+elif sidebar_action == "save":
+    st.session_state["project_save_dialog_name"] = st.session_state.get("project_name", "DataDive project")
+    st.session_state.pop("_project_save_dialog_notice", None)
+    st.session_state["_show_project_save_dialog"] = True
+elif sidebar_action == "load":
+    _open_project_load()
+elif sidebar_action == "add_dataset":
+    st.session_state["_show_project_add_choice"] = True
+
+actions = st.columns(3, gap="small")
+with actions[0]:
+    if st.button("✨ New project", key="project_page_create", width="stretch"):
+        _open_new_project_dialog()
+with actions[1]:
+    if st.button("💾 Save", type="primary", key="project_page_save", width="stretch"):
+        st.session_state["project_save_dialog_name"] = st.session_state.get("project_name", "DataDive project")
+        st.session_state.pop("_project_save_dialog_notice", None)
+        st.session_state["_show_project_save_dialog"] = True
+with actions[2]:
+    if st.button("📥 Load", key="project_page_show_load", width="stretch"):
+        if st.session_state.get("_show_project_load", False):
+            st.session_state.pop("_show_project_load", None)
         else:
-            saved_path = save_workspace_locally(backup_data)
-            st.success(f"Project saved to {saved_path}. A downloadable backup is ready too.")
-    except Exception as exc:
-        st.error(f"Could not save project: {exc}")
+            _open_project_load()
 
-backup_data = st.session_state.get("_workspace_backup_download")
-if backup_data:
-    st.download_button(
-        "Download project backup",
-        data=backup_data,
-        file_name=project_archive_filename(st.session_state.get("project_name")),
-        mime="application/zip",
-        key="project_page_download_backup",
-    )
-
-st.divider()
-st.subheader("Load project")
-st.markdown("Load a ZIP backup to restore its dataset library and saved plots into this session.")
-uploaded_workspace = st.file_uploader(
-    "Project backup (.zip)",
-    type=["zip"],
-    key="project_page_workspace_upload",
+st.session_state.library_persistence_mode = None
+project_tab_generation = int(st.session_state.get("_project_workspace_tabs_generation", 0))
+project_tab_default = st.session_state.pop("_project_workspace_tab_default", "Dataset overview")
+dataset_tab, database_tab = st.tabs(
+    ["Dataset overview", "Database navigation"],
+    default=project_tab_default,
+    key=f"project_workspace_tabs_{project_tab_generation}",
 )
-replace_workspace = st.checkbox(
-    "Replace the current project",
-    key="project_page_confirm_restore",
-    help="The backup replaces this session’s dataset library and saved plots.",
-)
-if st.button(
-    "Load project",
-    type="primary",
-    disabled=uploaded_workspace is None or not replace_workspace,
-    key="project_page_restore",
-):
-    try:
-        restored_plots = restore_workspace_archive(uploaded_workspace.getvalue())
-        st.success(f"Loaded the dataset library and {restored_plots} saved plots.")
-        st.session_state.pop("_workspace_backup_download", None)
-        st.rerun()
-    except Exception as exc:
-        st.error(f"Could not load project: {exc}")
+dataset_added_notice = st.session_state.pop("_project_dataset_added_notice", None)
+if dataset_added_notice:
+    st.success(dataset_added_notice)
+with dataset_tab:
+    render_dataset_library(show_management_links=True)
+with database_tab:
+    render_project_database_navigation()
 
-st.divider()
-st.subheader("Create new project")
-st.markdown("Clear this session’s custom datasets and saved plots to start a new project.")
-st.text_input(
-    "Name the new project",
-    key="new_project_name",
-    value=st.session_state.get("project_name", "DataDive project"),
-    help="This becomes the active project name for subsequent saves and downloads.",
-)
-if st.button("＋ Create new project", key="project_page_create"):
-    st.session_state["_confirm_create_new_project"] = True
+if st.session_state.get("_show_project_load"):
+    with st.container(border=True):
+        backup_acknowledged = _render_project_backup_safeguard("project_load")
+        st.caption("Choose a ZIP backup to restore its datasets and saved plots into this session.")
+        uploaded_workspace = st.file_uploader(
+            "Project backup (.zip)",
+            type=["zip"],
+            key="project_page_workspace_upload",
+        )
+        replace_workspace = st.checkbox(
+            "Replace the current project",
+            key="project_page_confirm_restore",
+            help="The backup replaces this session’s datasets and saved plots.",
+        )
+        load_col, close_col = st.columns(2, gap="small")
+        with load_col:
+            if st.button(
+                "Load project",
+                type="primary",
+                disabled=uploaded_workspace is None or not replace_workspace or not backup_acknowledged,
+                key="project_page_restore",
+                width="stretch",
+            ):
+                try:
+                    restored_plots = restore_workspace_archive(uploaded_workspace.getvalue())
+                    st.success(f"Loaded the datasets and {restored_plots} saved plots.")
+                    st.session_state.pop("_workspace_backup_download", None)
+                    st.session_state.pop("_show_project_load", None)
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not load project: {exc}")
+        with close_col:
+            if st.button("Close", key="project_page_close_load", width="stretch"):
+                st.session_state.pop("_show_project_load", None)
+                st.rerun()
 
-if st.session_state.get("_confirm_create_new_project"):
-    st.warning(
-        "This clears the current session’s custom datasets and saved plots. A project already saved on this computer remains in place until you save the new project."
-    )
-    confirm_col, cancel_col = st.columns(2)
-    with confirm_col:
-        if st.button("Create new project and clear current work", type="primary", key="project_page_confirm_create"):
-            create_new_project()
-            st.session_state["_pending_project_name"] = (
-                st.session_state.get("new_project_name", "").strip() or "DataDive project"
-            )
-            st.session_state.pop("_confirm_create_new_project", None)
-            st.rerun()
-    with cancel_col:
-        if st.button("Cancel", key="project_page_cancel_create"):
-            st.session_state.pop("_confirm_create_new_project", None)
-            st.rerun()
+if st.session_state.get("_show_new_project_dialog"):
+    _render_new_project_dialog()
+if st.session_state.get("_show_project_save_dialog"):
+    _render_project_save_dialog()

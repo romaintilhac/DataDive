@@ -66,7 +66,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     def plot_button(label, key):
         action_cols = st.columns([1, 1, 2])
         with action_cols[0]:
-            create_clicked = st.button("Create new plot", key=f"{key}_create", use_container_width=True)
+            create_clicked = st.button("Create new plot", key=f"{key}_create", width="stretch")
         target = None
         with action_cols[1]:
             if plot_registry:
@@ -74,7 +74,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                 if st.session_state.get("visual_plot_target") not in plot_names:
                     st.session_state["visual_plot_target"] = plot_names[0]
                 target = st.selectbox("Selected plot", plot_names, key=f"{key}_target", label_visibility="collapsed")
-            update_clicked = st.button("Update selected plot", key=f"{key}_update", use_container_width=True, disabled=not plot_registry)
+            update_clicked = st.button("Update selected plot", key=f"{key}_update", width="stretch", disabled=not plot_registry)
         with action_cols[2]:
             render_section_description(f"{label} · creates a new plot or replaces the selected plot.")
         if create_clicked:
@@ -186,7 +186,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         with col2:
             if 'summary_stats' in st.session_state:
                 st.write("**Summary Statistics:**")
-                st.dataframe(st.session_state.summary_stats, use_container_width=True)
+                st.dataframe(st.session_state.summary_stats, width="stretch")
             else:
                 st.info("Configure settings and click 'Calculate Statistics'")
     
@@ -260,7 +260,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'dist_plot' in st.session_state:
-                st.plotly_chart(st.session_state.dist_plot, use_container_width=True, key="stats_distribution")
+                st.plotly_chart(st.session_state.dist_plot, width="stretch", key="stats_distribution")
             
                 # Show normality test results
                 if 'normality_results' in st.session_state:
@@ -350,7 +350,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'corr_heatmap' in st.session_state:
-                st.plotly_chart(st.session_state.corr_heatmap, use_container_width=True, key="stats_correlation_heatmap")
+                st.plotly_chart(st.session_state.corr_heatmap, width="stretch", key="stats_correlation_heatmap")
             
                 # Show significant correlations
                 if 'corr_matrix' in st.session_state:
@@ -374,7 +374,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                     if significant_corrs:
                         sig_df = pd.DataFrame(significant_corrs)
                         sig_df = sig_df.sort_values('Correlation', key=abs, ascending=False)
-                        st.dataframe(sig_df, use_container_width=True)
+                        st.dataframe(sig_df, width="stretch")
                     else:
                         st.info("No significant correlations found at the selected significance level")
             else:
@@ -434,7 +434,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'pair_plot' in st.session_state:
-                st.plotly_chart(st.session_state.pair_plot, use_container_width=True, key="stats_pair_plot")
+                st.plotly_chart(st.session_state.pair_plot, width="stretch", key="stats_pair_plot")
             
                 # Show regression statistics
                 if 'pair_stats' in st.session_state:
@@ -637,7 +637,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                 st.write(f"**Number of groups:** {result['n_groups']}")
             
                 st.write("**Group Statistics:**")
-                st.dataframe(result['group_stats'], use_container_width=True)
+                st.dataframe(result['group_stats'], width="stretch")
             else:
                 st.info("Configure ANOVA settings and click 'Perform ANOVA'")
 
@@ -722,7 +722,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'pca_plot' in st.session_state:
-                st.plotly_chart(st.session_state.pca_plot, use_container_width=True, key="stats_pca_plot")
+                st.plotly_chart(st.session_state.pca_plot, width="stretch", key="stats_pca_plot")
             
                 # Show explained variance
                 if 'pca_explained_variance' in st.session_state:
@@ -735,7 +735,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                         'Cumulative Variance': np.cumsum(explained_var)
                     })
                 
-                    st.dataframe(var_df.head(10), use_container_width=True)
+                    st.dataframe(var_df.head(10), width="stretch")
             else:
                 st.info("Configure PCA settings and click 'Perform PCA'")
     
@@ -757,10 +757,10 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             fig.update_layout(width=800, height=400, template='plotly_white')
             if plot_button("Save/update PCA loadings plot", "save_pca_loadings_plot"):
                 record_plot(fig, "PCA loadings heatmap", "pca_loadings_plot")
-            st.plotly_chart(fig, use_container_width=True, key="stats_pca_loadings_plot")
+            st.plotly_chart(fig, width="stretch", key="stats_pca_loadings_plot")
         
             # Show loadings table
-            st.dataframe(components_df, use_container_width=True)
+            st.dataframe(components_df, width="stretch")
     
         # Cluster Analysis
         st.subheader("🎯 Cluster Analysis")
@@ -829,7 +829,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'cluster_plot' in st.session_state:
-                st.plotly_chart(st.session_state.cluster_plot, use_container_width=True, key="stats_cluster_plot")
+                st.plotly_chart(st.session_state.cluster_plot, width="stretch", key="stats_cluster_plot")
             
                 # Show clustering statistics
                 if 'silhouette_score' in st.session_state:
@@ -844,7 +844,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                         }).round(4)
                     
                         st.write("**Cluster Summary:**")
-                        st.dataframe(cluster_summary, use_container_width=True)
+                        st.dataframe(cluster_summary, width="stretch")
             else:
                 st.info("Configure clustering settings and click 'Perform Clustering'")
 
@@ -929,7 +929,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'outlier_plot' in st.session_state:
-                st.plotly_chart(st.session_state.outlier_plot, use_container_width=True, key="stats_outlier_plot")
+                st.plotly_chart(st.session_state.outlier_plot, width="stretch", key="stats_outlier_plot")
             
                 # Show outlier statistics
                 if 'outlier_info' in st.session_state:
@@ -945,7 +945,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                             'Index': info['outlier_indices'],
                             'Value': info['outlier_values']
                         })
-                        st.dataframe(outlier_df, use_container_width=True)
+                        st.dataframe(outlier_df, width="stretch")
             else:
                 st.info("Configure outlier detection settings and click 'Detect Outliers'")
     
@@ -1019,7 +1019,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             missing_data = report['missing_data']
             missing_data = missing_data[missing_data['Missing Count'] > 0]
             if not missing_data.empty:
-                st.dataframe(missing_data, use_container_width=True)
+                st.dataframe(missing_data, width="stretch")
             else:
                 st.success("No missing data found!")
         
@@ -1028,17 +1028,17 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         
             # Data types
             st.write("**Data Types Distribution:**")
-            st.dataframe(report['data_types'].reset_index(), use_container_width=True)
+            st.dataframe(report['data_types'].reset_index(), width="stretch")
         
             # Categorical information
             if not report['categorical_info'].empty:
                 st.write("**Categorical Variables:**")
-                st.dataframe(report['categorical_info'], use_container_width=True)
+                st.dataframe(report['categorical_info'], width="stretch")
         
             # Numeric information
             if not report['numeric_info'].empty:
                 st.write("**Numeric Variables:**")
-                st.dataframe(report['numeric_info'], use_container_width=True)
+                st.dataframe(report['numeric_info'], width="stretch")
 
     # Export statistical results
     st.header("💾 Export Statistical Results")
