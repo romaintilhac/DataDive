@@ -9,6 +9,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from utils.constants import CHONDRITE_VALUES, PRIMITIVE_MANTLE_VALUES
 from utils.plot_styles import add_separate_encoding_legends
+from utils.plot_formatting import format_oxide_formula
 
 
 def _categorical_encoding_frame(frame, color_col=None, style_col=None, *, protected=()):
@@ -91,7 +92,7 @@ class GeochemicalPlotter:
         """Create Harker diagram (element vs SiO2)"""
         
         if 'SiO2' not in df.columns or element not in df.columns:
-            st.error(f"Required columns not found: SiO2 or {element}")
+            st.error(f"Required columns not found: {format_oxide_formula('SiO2')} or {format_oxide_formula(element)}")
             return go.Figure()
         
         plot_data = _categorical_encoding_frame(
@@ -441,7 +442,7 @@ class GeochemicalPlotter:
         if plot_type == 'TAS':
             # Total Alkali vs Silica
             if 'SiO2' not in df.columns or 'Na2O' not in df.columns or 'K2O' not in df.columns:
-                st.error("Required columns not found for TAS diagram: SiO2, Na2O, K2O")
+                st.error("Required columns not found for TAS diagram: SiO₂, Na₂O, K₂O")
                 return go.Figure()
             
             df_plot = _categorical_encoding_frame(
@@ -471,7 +472,7 @@ class GeochemicalPlotter:
         elif plot_type == 'AFM':
             # Alkali-FeO-MgO
             if not all(col in df.columns for col in ['Na2O', 'K2O', 'FeO', 'MgO']):
-                st.error("Required columns not found for AFM diagram: Na2O, K2O, FeO, MgO")
+                st.error("Required columns not found for AFM diagram: Na₂O, K₂O, FeO, MgO")
                 return go.Figure()
             
             # Calculate ternary coordinates

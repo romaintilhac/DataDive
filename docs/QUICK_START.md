@@ -40,6 +40,6 @@ Use **Project → Workspace** in the sidebar. The compact action row offers **Ne
 
 The **Dataset overview** tab shows the flat datasets in the project. **Database navigation** lets you browse linked records from a relational database in the project and export a table or selection as CSV or Excel. The export format menu sits beside the **Export** button; other table exports use the same CSV/Excel choice.
 
-**New project** asks for a name and whether to include the built-in Pyrolite reference dataset. Creating it clears the current session’s datasets, relational databases, and saved plots. Save or download a backup first if you need that work. Hosted work is session-scoped, so download project backups before the session ends.
+**New project** asks for a name and lets you opt into the built-in Pyrolite reference dataset and Global Hf–Nd isotope database. The Hf–Nd GeoPackage stores the locality catalogue at hierarchy level 1 and links level 0 isotope data rows to each locality. It is based on Tilhac et al. (2022), [Chemical Geology 609, 121039](https://doi.org/10.1016/j.chemgeo.2022.121039). Creating a project clears the current session’s datasets, relational databases, and saved plots. Save or download a backup first if you need that work. Hosted work is session-scoped, so download project backups before the session ends.
 
 For detailed workflows, see the [user guide](USER_GUIDE.md). For linked sample and measurement records, see the [relational database guide](RELATIONAL_DATABASE.md).

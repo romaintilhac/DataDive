@@ -22,11 +22,15 @@ Every record has an internal integer ID and a stable UUID. The displayed name is
 
 In DataDive, open **GeoPackage database** from the navigation.
 
-- To create a database, enter a name and build the hierarchy from parent to child. Select a preset such as `Locality index`, `Sample index`, `Material / aliquot index`, or `Analytical run index`, or use a custom level name. Add, remove, or reorder levels before creating the file.
+- To create a database, enter a name and build the hierarchy from parent to child using level names that fit your project. Example levels include `Locality index`, `Sample index`, `Material / aliquot index`, and `Analytical run index`. For each imported table, choose the column that links its rows to the parent level.
 - To continue an existing project, upload its `.gpkg` file, review its hierarchy and data preview, then choose whether to add it to the library as well as open it.
 - New databases are added to the relational database library. Save the DataDive library to include them in a library backup, or download the `.gpkg` directly.
 
 GeoPackage is a SQLite-based portable container. This implementation uses GeoPackage tables and metadata, plus DataDive's schema manifest, to keep entity relationships and flexible user fields together in one file.
+
+### Built-in Hf–Nd isotope database
+
+When creating a new project, opt in to **Global Hf–Nd isotope database** to add the bundled catalogue and isotope measurements as a relational GeoPackage. The catalogue is the level 1 entity table, with one entity per locality; level 0 contains the isotope database rows linked to their matching locality. Browse the catalogue hierarchy in **Project → Workspace → Database navigation**, or open **GeoPackage database** for full record editing and structure tools. The source reference is Tilhac, R., Begg, G.C., O’Reilly, S.Y. & Griffin, W.L. (2022), *A global review of Hf-Nd isotopes: new perspectives on the chicken-and-egg problem of ancient mantle signatures*, Chemical Geology 609, 121039 ([DOI](https://doi.org/10.1016/j.chemgeo.2022.121039)).
 
 ## Import records
 

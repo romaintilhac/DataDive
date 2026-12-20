@@ -35,9 +35,70 @@ def local_workspace_path(project_name: str | None = None) -> Path:
     return Path.home() / ".datadive" / "workspace.zip"
 
 
+def _is_batch_figure(figure) -> bool:
+    meta = getattr(getattr(figure, "layout", None), "meta", None)
+    return isinstance(meta, dict) and bool(meta.get("datadive_batch_figure"))
+
+
+def _collect_project_plot_gallery() -> dict:
+    """Combine legacy saved gallery entries with current visual and batch stacks."""
+    gallery = dict(st.session_state.get("plot_gallery", {}))
+    registries = (
+        ("visual", st.session_state.get("visual_plot_registry", {})),
+        ("batch", st.session_state.get("batch_plot_registry", {})),
+    )
+    for kind, registry in registries:
+        if not isinstance(registry, dict):
+            continue
+        for name, figure in registry.items():
+            if not hasattr(figure, "to_json"):
+                continue
+            existing = gallery.get(name)
+            if isinstance(existing, dict) and existing.get("figure") is figure:
+                existing["kind"] = kind
+                continue
+            target_name = name
+            if target_name in gallery:
+                target_name = f"{name} ({kind.title()})"
+                suffix = 2
+                while target_name in gallery:
+                    target_name = f"{name} ({kind.title()} {suffix})"
+                    suffix += 1
+            gallery[target_name] = {
+                "figure": figure,
+                "data": None,
+                "dataset": "",
+                "plot_type": "Batch plot" if kind == "batch" else "Plot",
+                "plot_area_ratio": 1.5,
+                "kind": kind,
+            }
+    return gallery
+
+
+def _install_plot_gallery(gallery: dict) -> None:
+    """Restore saved figures to the matching editable plot stacks."""
+    visual_registry = {}
+    batch_registry = {}
+    for name, entry in gallery.items():
+        figure = entry.get("figure") if isinstance(entry, dict) else None
+        if not hasattr(figure, "to_json"):
+            continue
+        kind = entry.get("kind") if isinstance(entry, dict) else None
+        if kind not in {"visual", "batch"}:
+            kind = "batch" if _is_batch_figure(figure) else "visual"
+        (batch_registry if kind == "batch" else visual_registry)[name] = figure
+    st.session_state["plot_gallery"] = gallery
+    st.session_state["visual_plot_registry"] = visual_registry
+    st.session_state["batch_plot_registry"] = batch_registry
+    st.session_state["visual_plot_target"] = next(iter(visual_registry), None)
+    st.session_state["latest_plot_name"] = next(iter(visual_registry), None)
+    st.session_state["batch_plot_target"] = next(iter(batch_registry), None)
+    st.session_state["latest_batch_plot_name"] = next(iter(batch_registry), None)
+
+
 def serialize_workspace(gallery: dict | None = None, project_name: str | None = None) -> bytes:
     """Serialize a project with flat dataset, relational database, and figure folders."""
-    gallery = st.session_state.get("plot_gallery", {}) if gallery is None else gallery
+    gallery = _collect_project_plot_gallery() if gallery is None else gallery
     project_name = (project_name or st.session_state.get("project_name") or "DataDive project").strip()
     library_archive = serialize_dataset_library()
     with zipfile.ZipFile(BytesIO(library_archive), "r") as library_zip:
@@ -75,6 +136,7 @@ def serialize_workspace(gallery: dict | None = None, project_name: str | None = 
                 "dataset": entry.get("dataset", ""),
                 "plot_type": entry.get("plot_type", ""),
                 "plot_area_ratio": float(entry.get("plot_area_ratio", 1.5)),
+                "kind": entry.get("kind", ""),
             })
 
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
@@ -121,6 +183,7 @@ def _read_workspace_archive(source) -> tuple[dict, bytes | None, str]:
                 "dataset": item.get("dataset", ""),
                 "plot_type": item.get("plot_type", ""),
                 "plot_area_ratio": float(item.get("plot_area_ratio", 1.5)),
+                "kind": item.get("kind", ""),
             }
         if is_legacy_archive:
             library_archive = archive.read("dataset_library.zip")
@@ -138,7 +201,7 @@ def restore_workspace_archive(archive_bytes: bytes) -> int:
     if library_archive is None:
         raise ValueError("This project file does not contain a dataset library.")
     load_dataset_library_archive(library_archive)
-    st.session_state["plot_gallery"] = gallery
+    _install_plot_gallery(gallery)
     st.session_state["_workspace_gallery_autoload_attempted"] = True
     st.session_state["_dataset_library_autoload_attempted"] = True
     st.session_state["_pending_project_name"] = project_name
@@ -152,6 +215,8 @@ def create_new_project() -> None:
     st.session_state["relational_database_library"] = {}
     st.session_state["removed_default_datasets"] = []
     st.session_state["plot_gallery"] = {}
+    st.session_state["visual_plot_registry"] = {}
+    st.session_state["batch_plot_registry"] = {}
     for key in (
         "main_dataset_name", "main_dataset_selector", "main_data", "processed_data",
         "analysis_data", "dataset_query_scope", "query_dataset_names",
@@ -200,7 +265,7 @@ def load_local_workspace_gallery() -> None:
         if library_archive is not None:
             load_dataset_library_archive(library_archive)
             st.session_state["_dataset_library_autoload_attempted"] = True
-        st.session_state["plot_gallery"] = gallery
+        _install_plot_gallery(gallery)
         st.session_state["project_name"] = project_name
     except Exception as exc:
         st.session_state["workspace_load_error"] = str(exc)

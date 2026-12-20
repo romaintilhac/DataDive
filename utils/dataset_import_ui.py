@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from utils.plot_formatting import render_dataframe
 from streamlit.components.v1 import declare_component
 
 from utils.data_status_ui import render_current_data_status
@@ -85,7 +86,7 @@ def render_raw_dataset_save(*, source_label=None, excluded_source=None):
     st.markdown("**Save raw dataset**")
     prompt_id = f"raw_dataset_{hashlib.sha1(signature.encode()).hexdigest()[:10]}"
     if st.button(
-        "Save raw dataset to library",
+        "Save dataset",
         type="primary",
         key=f"save_raw_dataset_{hashlib.sha1(signature.encode()).hexdigest()[:10]}",
         width="stretch",
@@ -108,7 +109,7 @@ def render_raw_dataset_save(*, source_label=None, excluded_source=None):
         st.success(notice)
         saved = pending.get("raw_dataset_saved_name")
         if saved in ensure_dataset_registry():
-            st.dataframe(ensure_dataset_registry()[saved]["data"].head(20), width="stretch", hide_index=True)
+            render_dataframe(ensure_dataset_registry()[saved]["data"].head(20), width="stretch", hide_index=True)
 
 
 def render_dataset_import_mapping(
@@ -435,7 +436,7 @@ def render_dataset_import_mapping(
         preview_output = make_unique_column_names(output)
         if duplicate_targets:
             st.caption("Preview headers have temporary suffixes because multiple source columns currently map to the same output name. Resolve the mapping warnings above before saving.")
-        st.dataframe(preview_output.head(30), width="stretch", hide_index=True)
+        render_dataframe(preview_output.head(30), width="stretch", hide_index=True)
 
     st.markdown("**Save mapping result**")
     if direct_source or inline_save_name:
@@ -482,7 +483,7 @@ def render_dataset_import_mapping(
             )
     with save_col:
         save_clicked = st.button(
-            "Add mapped dataset to library" if save_mode == "Save as a new dataset" else "Replace source dataset",
+            "Add to library" if save_mode == "Save as a new dataset" else "Replace source",
             type="primary",
             width="stretch",
             key=f"commit_dataset_import_{token}",

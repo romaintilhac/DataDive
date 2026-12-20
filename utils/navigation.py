@@ -54,6 +54,10 @@ def render_sidebar_navigation():
     current_page = Path(caller_file).stem
     previous_page = st.session_state.get("_datadive_last_page")
     if current_page == "12_Project" and previous_page != current_page:
+        st.session_state["_project_workspace_tabs_generation"] = int(
+            st.session_state.get("_project_workspace_tabs_generation", 0)
+        ) + 1
+        st.session_state["_project_workspace_tab_default"] = "Dataset overview"
         # Clear project dialogs left open while navigating away. Preserve only
         # the dialog explicitly requested by a sidebar action on this route.
         sidebar_action = st.session_state.get("_project_sidebar_action")
@@ -67,12 +71,12 @@ def render_sidebar_navigation():
             st.session_state["_show_project_load"] = False
     st.session_state["_datadive_last_page"] = current_page
     if is_ephemeral_hosted_mode():
-        st.warning(
-            "Hosted session: uploaded files are sent to and processed on the DataDive server. "
-            "Your work is isolated to this session and is not saved to shared server library "
-            "or workspace files. Download a library or workspace backup before the session "
-            "ends. To keep files on your own computer during analysis, run DataDive locally."
-        )
+        with st.container(key="hosted-session-notice"):
+            st.warning(
+                "Hosted session: download a project backup before leaving to keep your datasets and plots. "
+                "[Run DataDive locally](https://github.com/romaintilhac/DataDive) to save and resume "
+                "projects on your computer."
+            )
     st.markdown(
         """
         <style>
@@ -127,7 +131,16 @@ def render_sidebar_navigation():
             color:#7a828b !important;
             opacity:1 !important;
         }
-        [data-testid="stMainBlockContainer"] { padding-bottom:3.5rem !important; }
+        [data-testid="stMainBlockContainer"],
+        section.main > div.block-container {
+            padding-top:.25rem !important;
+            padding-bottom:3.5rem !important;
+        }
+        [data-testid="stMain"] .st-key-hosted-session-notice {
+            position:sticky;
+            top:3.5rem;
+            z-index:10000;
+        }
         .datadive-global-footer {
             position:fixed;
             right:1rem;
@@ -300,6 +313,31 @@ def render_sidebar_navigation():
         """,
         unsafe_allow_html=True,
     )
+    if is_ephemeral_hosted_mode():
+        st.markdown(
+            """
+            <style>
+            [data-testid="stMainBlockContainer"] {
+                padding-top:6.25rem !important;
+            }
+            [data-testid="stMain"] .st-key-hosted-session-notice {
+                position:fixed !important;
+                top:3.75rem;
+                left:min(23rem, 28vw);
+                right:1rem;
+                z-index:10000;
+            }
+            @media (max-width:700px) {
+                [data-testid="stMainBlockContainer"] { padding-top:7.5rem !important; }
+                [data-testid="stMain"] .st-key-hosted-session-notice {
+                    left:.5rem;
+                    right:.5rem;
+                }
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
     load_local_workspace_gallery()
     with st.sidebar:
         logo_path = Path(__file__).resolve().parent.parent / "assets" / "datadive-logo.png"
@@ -313,14 +351,21 @@ def render_sidebar_navigation():
 
         with st.container(key="sidebar-project-group"):
             with st.expander("Project", expanded=True):
-                st.page_link("pages/12_Project.py", label="Workspace", icon="🏠")
+                if st.button("🏠 Workspace", key="sidebar_project_workspace", use_container_width=True):
+                    st.session_state["_project_workspace_tab_default"] = "Dataset overview"
+                    if current_page == "12_Project":
+                        st.session_state["_project_workspace_tabs_generation"] = int(
+                            st.session_state.get("_project_workspace_tabs_generation", 0)
+                        ) + 1
+                        st.rerun()
+                    st.switch_page("pages/12_Project.py")
                 for label, action in (("✨ New project", "new"), ("💾 Save project", "save"), ("📁 Load project", "load")):
                     if st.button(label, key=f"sidebar_project_{action}", width="stretch"):
                         st.session_state["_project_sidebar_action"] = action
                         if current_page == "12_Project":
                             st.rerun()
                         st.switch_page("pages/12_Project.py")
-                if st.button("➕ Add dataset", key="sidebar_project_add_dataset", width="stretch"):
+                if st.button("➕ Add data", key="sidebar_project_add_dataset", width="stretch"):
                     st.session_state["_project_sidebar_action"] = "add_dataset"
                     if current_page == "12_Project":
                         st.rerun()
@@ -344,7 +389,8 @@ def render_sidebar_navigation():
 
         with st.container(key="sidebar-visualize-group"):
             with st.expander("Visualize", expanded=True):
-                st.page_link("pages/7_Visualizations.py", label="Plots & diagrams", icon="📈")
+                st.page_link("pages/7_Visualizations.py", label="Plots & diagrams", icon="📊")
+                st.page_link("pages/13_HfNd_Examples.py", label="Spatial distribution", icon="🌍")
                 st.page_link("pages/8_Batch_Plotting.py", label="Batch plotting", icon="🧩")
                 st.page_link("pages/8_Statistical_Analysis.py", label="Statistical analysis", icon="📈")
 
@@ -359,8 +405,14 @@ def render_sidebar_navigation():
         const currentPage = "%CURRENT_PAGE%";
         const collapseSidebar = () => {
           const currentSidebar = doc.querySelector('[data-testid="stSidebar"]');
-          const close = doc.querySelector('[data-testid="stSidebar"] button[aria-label="Collapse sidebar"]');
+          const close = doc.querySelector(
+            '[data-testid="stSidebar"] button[aria-label="Collapse sidebar"], ' +
+            '[data-testid="stSidebar"] button[aria-label="Close sidebar"]'
+          );
           if (close && currentSidebar && currentSidebar.getBoundingClientRect().width > 100) close.click();
+        };
+        const scheduleSidebarCollapse = () => {
+          parentWindow.requestAnimationFrame(() => parentWindow.setTimeout(collapseSidebar, 80));
         };
         if (doc.body && !doc.body.dataset.datadiveSidebarLoadHandled) {
           doc.body.dataset.datadiveSidebarLoadHandled = "true";
@@ -382,10 +434,10 @@ def render_sidebar_navigation():
             if (samePageButton || action.matches('a[aria-current="page"]')) {
               event.preventDefault();
               event.stopImmediatePropagation();
-              collapseSidebar();
+              scheduleSidebarCollapse();
               return;
             }
-            parentWindow.setTimeout(collapseSidebar, 0);
+            scheduleSidebarCollapse();
           }, true);
         }
         </script>""".replace("%CURRENT_PAGE%", current_page)
@@ -397,18 +449,18 @@ def render_sidebar_navigation():
         logo_path = Path(__file__).resolve().parent.parent / "assets" / "datadive-logo.png"
         logo_data = b64encode(logo_path.read_bytes()).decode("ascii")
         st.markdown(
-            '<div style="display:flex;justify-content:flex-end;margin:0 0 .35rem;">'
+            '<div style="display:flex;justify-content:flex-end;margin:0 0 .15rem;padding-top:.5rem;overflow:visible;">'
             '<a href="/" target="_self" aria-label="DataDive home" '
             'style="display:inline-block;line-height:0;background:transparent;">'
             f'<img src="data:image/png;base64,{logo_data}" alt="DataDive home" '
-            'style="display:block;width:220px;max-width:100%;height:auto;background:transparent;">'
+            'style="display:block;width:160px;max-width:100%;height:auto;background:transparent;">'
             '</a></div>',
             unsafe_allow_html=True,
         )
     st.markdown(
         '<div class="datadive-global-footer">'
         'Created by <a href="https://romaintilhac.github.io/" target="_blank">Romain Tilhac</a> · '
-        'v0.6.0 · 18 December 2026 · '
+        'v0.7.0 · 20 December 2026 · '
         '<a href="https://github.com/romaintilhac/DataDive" target="_blank">DataDive on GitHub</a>'
         '</div>',
         unsafe_allow_html=True,

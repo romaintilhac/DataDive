@@ -4,6 +4,7 @@ import hashlib
 
 import pandas as pd
 import streamlit as st
+from utils.plot_formatting import render_dataframe
 
 from utils.calculations import GeochemicalCalculator
 from utils.data_processing import DataProcessor
@@ -152,7 +153,7 @@ with st.expander("Optional data quality review · flags only", expanded=False):
             st.success("No selected checks produced flags. This does not certify the dataset as error-free.")
         else:
             st.warning(f"{len(flags):,} review flag(s) across {flags['Row'].nunique():,} row(s). Original data is unchanged.")
-            st.dataframe(flags, width="stretch", hide_index=True)
+            render_dataframe(flags, width="stretch", hide_index=True)
             with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
                 flags_export_format = st.selectbox(
                     "Export format", ["CSV", "Excel"], key="quality_flags_export_format",
@@ -513,7 +514,7 @@ processed_df = (
 st.divider()
 render_current_data_status(processed_df)
 with st.expander("Preview current working dataset", expanded=True):
-    st.dataframe(processed_df.head(30), width="stretch", hide_index=True)
+    render_dataframe(processed_df.head(30), width="stretch", hide_index=True)
 
 if has_working_result:
     st.subheader("Save working result")
@@ -536,7 +537,7 @@ if has_working_result:
     save_col, download_col = st.columns(2)
     with save_col:
         save_clicked = st.button(
-            "Save result to library", type="primary", key=f"save_processed_dataset_{source_token}",
+            "Save result", type="primary", key=f"save_processed_dataset_{source_token}",
             disabled=not confirmed, width="stretch",
         )
         if save_clicked and save_mode == "A new dataset":

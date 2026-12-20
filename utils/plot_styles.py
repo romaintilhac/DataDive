@@ -110,7 +110,10 @@ def sanitize_plot_dataframe(frame):
     return result
 
 
-def render_plot_style_controls(key_prefix="plot_style", additional_controls=None, include_marker_controls=True):
+def render_plot_style_controls(
+    key_prefix="plot_style", additional_controls=None, include_marker_controls=True,
+    include_plot_area_ratio=False,
+):
     """Render shared styling controls for Plotly outputs."""
     with st.expander("Plot styling", expanded=False):
         render_section_description("Changes apply automatically to every plot in this session.")
@@ -172,6 +175,13 @@ def render_plot_style_controls(key_prefix="plot_style", additional_controls=None
             key=f"{key_prefix}_legend_position",
             help="Place category color and marker captions around the figure.",
         )
+        if include_plot_area_ratio:
+            plot_area_ratio = st.slider(
+                "Plot area ratio (width ÷ height)", 0.5, 2.5,
+                value=DEFAULT_PLOT_AREA_RATIO, step=0.1,
+                key=f"{key_prefix}_plot_area_ratio",
+                help="1:1 makes the framed plotting area square. This setting applies to every plot in the stack.",
+            )
         extra_style = additional_controls() if additional_controls else {}
     style = {
         "font": font, "font_size": font_size, "title_size": title_size,
@@ -188,6 +198,8 @@ def render_plot_style_controls(key_prefix="plot_style", additional_controls=None
         "error_direction": error_direction,
         **extra_style,
     }
+    if include_plot_area_ratio:
+        style["plot_area_ratio"] = plot_area_ratio
     if include_marker_controls:
         style.update({
             "marker_edge": marker_edge, "marker_edge_width": marker_edge_width,

@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.plot_formatting import render_dataframe
 from utils.navigation import render_page_intro, render_sidebar_navigation
 
 render_sidebar_navigation()
@@ -59,7 +60,7 @@ if uploaded_files and len(uploaded_files) == 1:
             )
             if sheet_mode == "Create a dataset per sheet":
                 st.caption("Each sheet will be saved as filename_sheetname.")
-                if st.button("Save all sheets as datasets", type="primary", key="save_excel_sheets"):
+                if st.button("Save all sheets", type="primary", key="save_excel_sheets"):
                     saved = []
                     for sheet_name in sheet_names:
                         frame = make_unique_column_names(pd.read_excel(uploaded_file, sheet_name=sheet_name))
@@ -119,7 +120,7 @@ if uploaded_files and len(uploaded_files) > 1:
     if file_info:
         st.subheader("📋 Loaded Files")
         info_df = pd.DataFrame(file_info)
-        st.dataframe(info_df, width="stretch")
+        render_dataframe(info_df, width="stretch")
 
     # File combination settings
     if len(files_dict) > 1:
@@ -229,13 +230,13 @@ if uploaded_files and len(uploaded_files) > 1:
                 # File statistics
                 st.subheader("📈 File Statistics")
                 file_stats_df = pd.DataFrame(validation_results['file_stats']).T
-                st.dataframe(file_stats_df, width="stretch")
+                render_dataframe(file_stats_df, width="stretch")
 
                 # Overlap matrix
                 if 'overlap_matrix' in validation_results:
                     st.subheader("🔗 Sample Overlap Matrix")
                     overlap_df = pd.DataFrame(validation_results['overlap_matrix'])
-                    st.dataframe(overlap_df, width="stretch")
+                    render_dataframe(overlap_df, width="stretch")
 
             else:
                 st.error(validation_results['error'])

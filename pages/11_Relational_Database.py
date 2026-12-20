@@ -9,6 +9,7 @@ import tempfile
 
 import pandas as pd
 import streamlit as st
+from utils.plot_formatting import render_dataframe
 from utils.name_prompt import render_name_prompt, request_name_prompt
 from utils.relational_creation_ui import render_relational_creation_workflow
 
@@ -29,22 +30,26 @@ from utils.relational_database import (
     validate_database,
 )
 
-LEVEL_PRESETS = [
-    "Project index",
-    "Region index",
-    "Locality index",
-    "Outcrop / station index",
-    "Sample index",
-    "Specimen / subsample index",
-    "Material / aliquot index",
-    "Analytical run index",
-    "Custom name…",
-]
-
-
 render_sidebar_navigation()
 st.title("🗃️ Database structure & import")
 render_page_intro("Create, open, and maintain relational databases. Plottable tables belong in the project’s dataset overview.")
+
+
+def _clean_relational_table_view(frame: pd.DataFrame) -> pd.DataFrame:
+    """Hide GeoPackage bookkeeping fields and show imported field names plainly."""
+    internal_columns = {"id", "uid", "parent_id", "parent_entity_id", "source", "created_at"}
+    visible = frame.drop(
+        columns=[
+            column for column in frame.columns
+            if str(column).removeprefix("Attributes · ").removeprefix("Data · ").casefold() in internal_columns
+        ],
+        errors="ignore",
+    ).copy()
+    return visible.rename(columns={
+        column: str(column).removeprefix("Attributes · ").removeprefix("Data · ")
+        for column in visible.columns
+        if str(column).startswith(("Attributes · ", "Data · "))
+    })
 
 
 def _set_database(path: Path, name: str):
@@ -117,12 +122,6 @@ def _validate_parent_keys(parent_frame: pd.DataFrame, parent_name_column: str, c
     return issues
 
 
-def _preview_ids_at_end(frame: pd.DataFrame) -> pd.DataFrame:
-    identifier_columns = [column for column in frame.columns if str(column).casefold() in {"id", "uid"}]
-    other_columns = [column for column in frame.columns if column not in identifier_columns]
-    return frame[other_columns + identifier_columns]
-
-
 st.markdown(
     """<style>
     [class*="st-key-relational-setup-card-"] { background:#fff; border:1px solid #e3e7eb !important; border-radius:.7rem; padding:.75rem 1rem; min-height:8.5rem; }
@@ -187,17 +186,17 @@ with st.expander("Create or open", expanded=not bool(st.session_state.get("relat
                                 for level in preview_levels
                             ]
                             count_rows.append({"Level": "Actual data", "Records": preview_data_count})
-                            st.dataframe(pd.DataFrame(count_rows), width="stretch", hide_index=True)
+                            render_dataframe(pd.DataFrame(count_rows), width="stretch", hide_index=True)
                             if preview_levels:
                                 st.markdown(f"**{preview_levels[0]['label']} preview**")
                                 entity_preview = entity_frame(preview_path, preview_levels[0], limit=5, root_only=True)
-                                st.dataframe(_preview_ids_at_end(entity_preview), width="stretch", hide_index=True)
+                                render_dataframe(_clean_relational_table_view(entity_preview), width="stretch", hide_index=True)
                             st.markdown("**Actual data preview**")
                             preview_data = data_frame(preview_path, limit=5)
                             if preview_data.empty:
                                 st.caption("No Actual data rows are stored yet.")
                             else:
-                                st.dataframe(_preview_ids_at_end(preview_data), width="stretch", hide_index=True)
+                                render_dataframe(_clean_relational_table_view(preview_data), width="stretch", hide_index=True)
                             add_col, open_col = st.columns(2)
                             with add_col:
                                 add_to_library = st.button(
@@ -381,8 +380,9 @@ if db_path and db_path.is_file():
                                 update = st.radio("Import behavior", ["Add new records", "Update matching records and add new records"], horizontal=True, key=f"relational_entity_mode_{file_sig}") == "Update matching records and add new records"
                             import_label = f"Import {level['label']}"
 
-                        st.caption(f"Preview · {len(frame):,} rows × {len(frame.columns):,} columns")
-                        st.dataframe(frame.head(12), width="stretch", hide_index=True)
+                        frame_preview = _clean_relational_table_view(frame.head(12))
+                        st.caption(f"Preview · {len(frame_preview):,} rows × {len(frame_preview.columns):,} visible columns")
+                        render_dataframe(frame_preview, width="stretch", hide_index=True)
                         if st.button(import_label, type="primary", width="stretch", key=f"relational_import_single_{file_sig}"):
                             if target == "data":
                                 imported, errors = import_data(db_path, frame, parent_column=parent_column, selected_columns=chosen, source_name=source_name, update_matching=update, match_columns=matches)
@@ -423,7 +423,7 @@ if db_path and db_path.is_file():
                         "Level name", value=rename_level["label"],
                         key=f"relational_rename_level_value_{db_key}_{rename_id}_{hashlib.sha1(rename_level['label'].encode()).hexdigest()[:8]}",
                     )
-                    if st.button("Save level name", key=f"relational_rename_level_{db_key}"):
+                    if st.button("Save", key=f"relational_rename_level_{db_key}"):
                         try:
                             update_level(db_path, rename_id, renamed_label)
                             st.session_state.relational_structure_notice = "Hierarchy level renamed. Existing record links are unchanged."
@@ -450,17 +450,10 @@ if db_path and db_path.is_file():
                             st.error(str(exc))
 
                 st.markdown("**Add a level**")
-                add_preset_options = ["Choose a preset", *LEVEL_PRESETS]
-                add_preset = st.selectbox(
-                    "New level preset", add_preset_options,
-                    key=f"relational_add_level_preset_{db_key}_{len(configured_levels)}",
+                add_label = st.text_input(
+                    "New level name", placeholder="For example, Material or Analytical run",
+                    key=f"relational_add_level_name_{db_key}_{len(configured_levels)}",
                 )
-                if add_preset == "Custom name…":
-                    add_label = st.text_input("Custom level name", key=f"relational_add_level_custom_{db_key}_{len(configured_levels)}")
-                elif add_preset == "Choose a preset":
-                    add_label = ""
-                else:
-                    add_label = add_preset
                 insert_options = ["At the end", *[f"Before {level['label']}" for level in configured_levels]]
                 insert_choice = st.selectbox(
                     "Place new level", insert_options, key=f"relational_add_level_position_{db_key}_{len(configured_levels)}"
@@ -471,7 +464,7 @@ if db_path and db_path.is_file():
                 if st.button(
                     "Add level to this database", type="primary",
                     key=f"relational_add_level_{db_key}_{len(configured_levels)}",
-                    disabled=add_preset == "Choose a preset" or (add_preset == "Custom name…" and not add_label.strip()),
+                    disabled=not add_label.strip(),
                 ):
                     try:
                         add_level(db_path, add_label, insert_position)

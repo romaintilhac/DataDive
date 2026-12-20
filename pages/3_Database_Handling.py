@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.plot_formatting import render_dataframe
 from utils.name_prompt import render_name_prompt, request_name_prompt
 import pandas as pd
 import hashlib
@@ -126,9 +127,9 @@ if active_workspace in workspace_titles:
                             frame = make_unique_column_names(st.session_state.manage_upload_frame)
                             st.session_state.manage_upload_frame = frame
                             st.caption(f"{len(frame):,} rows × {len(frame.columns):,} columns")
-                            st.dataframe(frame.head(20), width="stretch", hide_index=True)
+                            render_dataframe(frame.head(20), width="stretch", hide_index=True)
                             upload_name = st.session_state.get("manage_upload_name", "Imported dataset")
-                            save_upload_clicked = st.button("Add upload to project", type="primary", key="manage_save_upload")
+                            save_upload_clicked = st.button("Add to project", type="primary", key="manage_save_upload")
                             upload_prompt_id = "manage_uploaded_dataset"
                             if save_upload_clicked:
                                 request_name_prompt(upload_prompt_id, upload_name)

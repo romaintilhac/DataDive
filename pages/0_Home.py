@@ -11,7 +11,7 @@ render_sidebar_navigation()
 logo_path = Path(__file__).resolve().parent.parent / "assets" / "datadive-logo.png"
 logo_col, tagline_col = st.columns([1.25, 1], vertical_alignment="center")
 with logo_col:
-    st.image(str(logo_path), width=560)
+    st.image(str(logo_path), width=400)
 with tagline_col:
     st.markdown(
         '<p style="font-size:1.75rem;font-weight:650;line-height:1.35;'
@@ -201,16 +201,9 @@ with plots_col:
             st.page_link("pages/7_Visualizations.py", label="Open visualizations →")
 
 st.divider()
-if is_ephemeral_hosted_mode():
-    with st.expander("About this hosted session"):
-        st.write(
-            "Uploads are processed in an isolated app session and are not saved to the shared "
-            "shared files. Download a project backup to keep your work. For persistent "
-            "local saves and sensitive data, run DataDive on your own computer."
-        )
-else:
+if not is_ephemeral_hosted_mode():
     with st.expander("About local data storage"):
         st.write(
             "Uploaded files and analysis stay on your computer. Your project datasets and plot "
-            "workspace can be saved there for future sessions."
+            "workspace are saved under `~/.datadive/`."
         )

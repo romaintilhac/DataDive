@@ -4,6 +4,7 @@ import hashlib
 
 import pandas as pd
 import streamlit as st
+from utils.plot_formatting import render_dataframe
 
 from utils.data_status_ui import render_current_data_status
 from utils.dataset_registry import dataset_display_name, ensure_dataset_registry, register_dataset
@@ -316,7 +317,7 @@ def render_dataset_query():
     st.success(f"Query result: {len(filtered_df):,} of {len(source_df):,} rows")
     render_current_data_status(filtered_df)
     with st.expander("Preview matching rows", expanded=True):
-        st.dataframe(filtered_df.head(30), width="stretch", hide_index=True)
+        render_dataframe(filtered_df.head(30), width="stretch", hide_index=True)
 
     query_name_key = f"query_result_name_{hashlib.sha1(scope.encode('utf-8')).hexdigest()[:10]}"
     filter_choices = [

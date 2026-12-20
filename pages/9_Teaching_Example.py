@@ -1,5 +1,6 @@
 import pandas as pd
 import streamlit as st
+from utils.plot_formatting import render_dataframe
 
 from utils.dataset_registry import (
     activate_main_dataset,
@@ -43,7 +44,7 @@ with st.container(border=True):
         )
     with preview_col:
         preview = database.get_database(selected_suite)
-        st.dataframe(preview, width="stretch", hide_index=True)
+        render_dataframe(preview, width="stretch", hide_index=True)
 
     with st.expander("What is included?"):
         st.markdown(
@@ -226,7 +227,7 @@ if results:
             "Range overlap (%)": metric["range_overlap_percent"],
             "Similarity heuristic (%)": metric["similarity_score"],
         })
-    st.dataframe(pd.DataFrame(metric_rows), width="stretch", hide_index=True)
+    render_dataframe(pd.DataFrame(metric_rows), width="stretch", hide_index=True)
     with st.expander("How to read these metrics"):
         st.markdown(
             "- **Means** summarize each selected numeric field in the two tables.\n"

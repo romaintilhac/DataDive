@@ -18,6 +18,7 @@ navigation = st.navigation(
         ],
         "Visualize": [
             st.Page("pages/7_Visualizations.py", title="7. Plots & diagrams", icon="📊"),
+            st.Page("pages/13_HfNd_Examples.py", title="Spatial distribution", icon="🌍"),
             st.Page("pages/8_Batch_Plotting.py", title="Batch plotting", icon="🧩"),
             st.Page("pages/8_Statistical_Analysis.py", title="9. Statistical analysis", icon="📈"),
         ],

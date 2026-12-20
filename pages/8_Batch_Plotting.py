@@ -17,7 +17,7 @@ from utils.navigation import (
     render_section_description,
     render_sidebar_navigation,
 )
-from utils.plot_formatting import format_oxide_formula, format_oxide_plot_label
+from utils.plot_formatting import format_oxide_formula, format_oxide_plot_label, render_plotly_chart
 from utils.constants import CHONDRITE_VALUES, PRIMITIVE_MANTLE_VALUES
 from utils.plot_styles import apply_plot_style, render_plot_style_controls
 from utils.name_prompt import render_name_prompt, request_name_prompt
@@ -209,8 +209,8 @@ with st.container(key="batch-figure-setup", border=True):
             for key in (color_key, style_key):
                 if st.session_state.get(key) not in valid_fields:
                     st.session_state.pop(key, None)
-            source_color_field = group_cols[0].selectbox("Primary grouping (color)", ["None", *group_fields], key=color_key)
-            source_style_field = group_cols[1].selectbox("Secondary grouping (marker)", ["None", *group_fields], key=style_key)
+            source_color_field = group_cols[0].selectbox("Primary grouping (color)", ["None", *group_fields], key=color_key, format_func=format_oxide_formula)
+            source_style_field = group_cols[1].selectbox("Secondary grouping (marker)", ["None", *group_fields], key=style_key, format_func=format_oxide_formula)
             default_color_key = f"batch_source_default_color_{source_token}"
             default_symbol_key = f"batch_source_default_symbol_{source_token}"
             default_color = st.session_state.get(default_color_key, "#4C78A8")
@@ -357,12 +357,12 @@ with axis_settings_slot.container():
     if diagram_type in {"Binary", "Ternary"} and not shared_numeric:
         st.warning("Select datasets with at least one shared numeric column to choose axes.")
     elif diagram_type == "Binary":
-        st.multiselect("X axes", shared_numeric, default=selected_x, key="batch_plot_x_axes")
-        st.multiselect("Y axes", shared_numeric, default=selected_y, key="batch_plot_y_axes")
+        st.multiselect("X axes", shared_numeric, default=selected_x, key="batch_plot_x_axes", format_func=format_oxide_formula)
+        st.multiselect("Y axes", shared_numeric, default=selected_y, key="batch_plot_y_axes", format_func=format_oxide_formula)
     elif diagram_type == "Ternary":
-        st.multiselect("A components", shared_numeric, default=selected_a, key="batch_plot_a_axes")
-        st.multiselect("B components", shared_numeric, default=selected_b, key="batch_plot_b_axes")
-        st.multiselect("C components", shared_numeric, default=selected_c, key="batch_plot_c_axes")
+        st.multiselect("A components", shared_numeric, default=selected_a, key="batch_plot_a_axes", format_func=format_oxide_formula)
+        st.multiselect("B components", shared_numeric, default=selected_b, key="batch_plot_b_axes", format_func=format_oxide_formula)
+        st.multiselect("C components", shared_numeric, default=selected_c, key="batch_plot_c_axes", format_func=format_oxide_formula)
     elif diagram_type == "REE spider":
         st.selectbox(
             "Normalization", ["chondrite", "primitive_mantle"],
@@ -1120,7 +1120,7 @@ def _render_batch_plot_stack():
         for stack_name, stack_tab in zip(stack_names, stack_tabs):
             with stack_tab:
                 stack_figure = plot_registry[stack_name]
-                st.plotly_chart(stack_figure, width="content", key=f"batch_stack_{hashlib.sha1(stack_name.encode()).hexdigest()[:12]}")
+                render_plotly_chart(stack_figure, width="content", key=f"batch_stack_{hashlib.sha1(stack_name.encode()).hexdigest()[:12]}")
                 pending = st.session_state.get("batch_plot_pending_completion")
                 if pending and pending.get("name") == stack_name:
                     if "batch_progress" in locals():

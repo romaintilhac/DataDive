@@ -1,6 +1,7 @@
 """Statistical analysis renderer for the unified Explore and Analyze page."""
 
 import streamlit as st
+from utils.plot_formatting import format_oxide_formula, render_dataframe, render_plotly_chart
 from utils.navigation import render_section_description
 
 from utils.data_status_ui import render_current_data_status
@@ -131,13 +132,14 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             selected_columns = st.multiselect(
                 "Select columns for analysis",
                 numeric_cols,
-                default=numeric_cols[:5] if len(numeric_cols) > 5 else numeric_cols
+                default=numeric_cols[:5] if len(numeric_cols) > 5 else numeric_cols,
+                format_func=format_oxide_formula,
             )
         
             # Group by option
             group_options = ['None'] + categorical_cols
             selected_group = st.session_state.get('analysis_group_column')
-            group_by = st.selectbox("Group by", group_options, index=group_options.index(selected_group) if selected_group in group_options else 0, key="stats_group_by")
+            group_by = st.selectbox("Group by", group_options, index=group_options.index(selected_group) if selected_group in group_options else 0, key="stats_group_by", format_func=format_oxide_formula)
         
             # Statistics to include
             include_stats = st.multiselect(
@@ -186,7 +188,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         with col2:
             if 'summary_stats' in st.session_state:
                 st.write("**Summary Statistics:**")
-                st.dataframe(st.session_state.summary_stats, width="stretch")
+                render_dataframe(st.session_state.summary_stats, width="stretch")
             else:
                 st.info("Configure settings and click 'Calculate Statistics'")
     
@@ -198,13 +200,13 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         with col1:
             st.write("**Distribution Settings:**")
         
-            dist_column = st.selectbox("Select column", numeric_cols, key="dist_col")
+            dist_column = st.selectbox("Select column", numeric_cols, key="dist_col", format_func=format_oxide_formula)
             distribution_plot_type = st.selectbox(
                 "Plot type", ["Histogram", "Box plot"], key="distribution_plot_type",
             )
             group_options = ['None'] + categorical_cols
             selected_group = st.session_state.get('analysis_group_column')
-            group_by_dist = st.selectbox("Group by", group_options, index=group_options.index(selected_group) if selected_group in group_options else 0, key="dist_group")
+            group_by_dist = st.selectbox("Group by", group_options, index=group_options.index(selected_group) if selected_group in group_options else 0, key="dist_group", format_func=format_oxide_formula)
             histogram_bins = st.slider("Histogram bins", 5, 100, 30, key="distribution_histogram_bins", disabled=distribution_plot_type != "Histogram")
         
             # Normality tests
@@ -260,7 +262,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'dist_plot' in st.session_state:
-                st.plotly_chart(st.session_state.dist_plot, width="stretch", key="stats_distribution")
+                render_plotly_chart(st.session_state.dist_plot, width="stretch", key="stats_distribution")
             
                 # Show normality test results
                 if 'normality_results' in st.session_state:
@@ -295,7 +297,8 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             corr_columns = st.multiselect(
                 "Select columns for correlation",
                 numeric_cols,
-                default=numeric_cols[:8] if len(numeric_cols) > 8 else numeric_cols
+                default=numeric_cols[:8] if len(numeric_cols) > 8 else numeric_cols,
+                format_func=format_oxide_formula,
             )
         
             # Correlation method
@@ -350,7 +353,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'corr_heatmap' in st.session_state:
-                st.plotly_chart(st.session_state.corr_heatmap, width="stretch", key="stats_correlation_heatmap")
+                render_plotly_chart(st.session_state.corr_heatmap, width="stretch", key="stats_correlation_heatmap")
             
                 # Show significant correlations
                 if 'corr_matrix' in st.session_state:
@@ -374,7 +377,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                     if significant_corrs:
                         sig_df = pd.DataFrame(significant_corrs)
                         sig_df = sig_df.sort_values('Correlation', key=abs, ascending=False)
-                        st.dataframe(sig_df, width="stretch")
+                        render_dataframe(sig_df, width="stretch")
                     else:
                         st.info("No significant correlations found at the selected significance level")
             else:
@@ -388,8 +391,8 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         with col1:
             st.write("**Pairwise Settings:**")
         
-            var1 = st.selectbox("Variable 1", numeric_cols, key="pair_var1")
-            var2 = st.selectbox("Variable 2", numeric_cols, index=1 if len(numeric_cols) > 1 else 0, key="pair_var2")
+            var1 = st.selectbox("Variable 1", numeric_cols, key="pair_var1", format_func=format_oxide_formula)
+            var2 = st.selectbox("Variable 2", numeric_cols, index=1 if len(numeric_cols) > 1 else 0, key="pair_var2", format_func=format_oxide_formula)
 
             if plot_button("Analyze Pair", "create_pair_plot"):
                 if var1 != var2:
@@ -434,7 +437,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'pair_plot' in st.session_state:
-                st.plotly_chart(st.session_state.pair_plot, width="stretch", key="stats_pair_plot")
+                render_plotly_chart(st.session_state.pair_plot, width="stretch", key="stats_pair_plot")
             
                 # Show regression statistics
                 if 'pair_stats' in st.session_state:
@@ -462,7 +465,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             st.write("**t-Test Settings:**")
         
             test_type = st.selectbox("Test type", ["One-sample t-test", "Two-sample t-test", "Paired t-test"])
-            test_variable = st.selectbox("Test variable", numeric_cols, key="ttest_var")
+            test_variable = st.selectbox("Test variable", numeric_cols, key="ttest_var", format_func=format_oxide_formula)
         
             if test_type == "One-sample t-test":
                 test_value = st.number_input("Test value (μ₀)", value=0.0)
@@ -476,7 +479,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                     else:
                         st.warning("Selected group variable has fewer than 2 unique values")
             else:  # Paired t-test
-                variable2 = st.selectbox("Second variable", numeric_cols, key="ttest_var2")
+                variable2 = st.selectbox("Second variable", numeric_cols, key="ttest_var2", format_func=format_oxide_formula)
         
             alpha_test = st.slider("Significance level", 0.01, 0.10, 0.05, 0.01, key="ttest_alpha")
         
@@ -578,7 +581,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         with col1:
             st.write("**ANOVA Settings:**")
         
-            anova_variable = st.selectbox("Dependent variable", numeric_cols, key="anova_var")
+            anova_variable = st.selectbox("Dependent variable", numeric_cols, key="anova_var", format_func=format_oxide_formula)
             anova_group = st.selectbox("Group variable", categorical_cols, index=categorical_cols.index(st.session_state.analysis_group_column) if st.session_state.get("analysis_group_column") in categorical_cols else 0, key="anova_group")
         
             if st.button("Perform ANOVA", type="primary"):
@@ -637,7 +640,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                 st.write(f"**Number of groups:** {result['n_groups']}")
             
                 st.write("**Group Statistics:**")
-                st.dataframe(result['group_stats'], width="stretch")
+                render_dataframe(result['group_stats'], width="stretch")
             else:
                 st.info("Configure ANOVA settings and click 'Perform ANOVA'")
 
@@ -655,7 +658,8 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             pca_columns = st.multiselect(
                 "Select variables for PCA",
                 numeric_cols,
-                default=numeric_cols[:5] if len(numeric_cols) > 5 else numeric_cols
+                default=numeric_cols[:5] if len(numeric_cols) > 5 else numeric_cols,
+                format_func=format_oxide_formula,
             )
         
             standardize = st.checkbox("Standardize variables", value=True)
@@ -722,7 +726,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'pca_plot' in st.session_state:
-                st.plotly_chart(st.session_state.pca_plot, width="stretch", key="stats_pca_plot")
+                render_plotly_chart(st.session_state.pca_plot, width="stretch", key="stats_pca_plot")
             
                 # Show explained variance
                 if 'pca_explained_variance' in st.session_state:
@@ -735,7 +739,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                         'Cumulative Variance': np.cumsum(explained_var)
                     })
                 
-                    st.dataframe(var_df.head(10), width="stretch")
+                    render_dataframe(var_df.head(10), width="stretch")
             else:
                 st.info("Configure PCA settings and click 'Perform PCA'")
     
@@ -757,10 +761,10 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             fig.update_layout(width=800, height=400, template='plotly_white')
             if plot_button("Save/update PCA loadings plot", "save_pca_loadings_plot"):
                 record_plot(fig, "PCA loadings heatmap", "pca_loadings_plot")
-            st.plotly_chart(fig, width="stretch", key="stats_pca_loadings_plot")
+            render_plotly_chart(fig, width="stretch", key="stats_pca_loadings_plot")
         
             # Show loadings table
-            st.dataframe(components_df, width="stretch")
+            render_dataframe(components_df, width="stretch")
     
         # Cluster Analysis
         st.subheader("🎯 Cluster Analysis")
@@ -773,7 +777,8 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             cluster_columns = st.multiselect(
                 "Select variables for clustering",
                 numeric_cols,
-                default=numeric_cols[:3] if len(numeric_cols) > 3 else numeric_cols
+                default=numeric_cols[:3] if len(numeric_cols) > 3 else numeric_cols,
+                format_func=format_oxide_formula,
             )
         
             n_clusters = st.slider("Number of clusters", 2, 10, 3)
@@ -829,7 +834,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'cluster_plot' in st.session_state:
-                st.plotly_chart(st.session_state.cluster_plot, width="stretch", key="stats_cluster_plot")
+                render_plotly_chart(st.session_state.cluster_plot, width="stretch", key="stats_cluster_plot")
             
                 # Show clustering statistics
                 if 'silhouette_score' in st.session_state:
@@ -844,7 +849,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                         }).round(4)
                     
                         st.write("**Cluster Summary:**")
-                        st.dataframe(cluster_summary, width="stretch")
+                        render_dataframe(cluster_summary, width="stretch")
             else:
                 st.info("Configure clustering settings and click 'Perform Clustering'")
 
@@ -859,7 +864,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         with col1:
             st.write("**Outlier Detection Settings:**")
         
-            outlier_column = st.selectbox("Select variable", numeric_cols, key="outlier_var")
+            outlier_column = st.selectbox("Select variable", numeric_cols, key="outlier_var", format_func=format_oxide_formula)
             outlier_method = st.selectbox("Detection method", ["Z-score", "IQR", "Modified Z-score"])
         
             if outlier_method == "Z-score":
@@ -929,7 +934,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
     
         with col2:
             if 'outlier_plot' in st.session_state:
-                st.plotly_chart(st.session_state.outlier_plot, width="stretch", key="stats_outlier_plot")
+                render_plotly_chart(st.session_state.outlier_plot, width="stretch", key="stats_outlier_plot")
             
                 # Show outlier statistics
                 if 'outlier_info' in st.session_state:
@@ -945,7 +950,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
                             'Index': info['outlier_indices'],
                             'Value': info['outlier_values']
                         })
-                        st.dataframe(outlier_df, width="stretch")
+                        render_dataframe(outlier_df, width="stretch")
             else:
                 st.info("Configure outlier detection settings and click 'Detect Outliers'")
     
@@ -1019,7 +1024,7 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
             missing_data = report['missing_data']
             missing_data = missing_data[missing_data['Missing Count'] > 0]
             if not missing_data.empty:
-                st.dataframe(missing_data, width="stretch")
+                render_dataframe(missing_data, width="stretch")
             else:
                 st.success("No missing data found!")
         
@@ -1028,17 +1033,17 @@ def render_statistical_analysis(*, color_col=None, style_col=None, color_map=Non
         
             # Data types
             st.write("**Data Types Distribution:**")
-            st.dataframe(report['data_types'].reset_index(), width="stretch")
+            render_dataframe(report['data_types'].reset_index(), width="stretch")
         
             # Categorical information
             if not report['categorical_info'].empty:
                 st.write("**Categorical Variables:**")
-                st.dataframe(report['categorical_info'], width="stretch")
+                render_dataframe(report['categorical_info'], width="stretch")
         
             # Numeric information
             if not report['numeric_info'].empty:
                 st.write("**Numeric Variables:**")
-                st.dataframe(report['numeric_info'], width="stretch")
+                render_dataframe(report['numeric_info'], width="stretch")
 
     # Export statistical results
     st.header("💾 Export Statistical Results")

@@ -20,14 +20,14 @@ from utils.visualizations import GeochemicalPlotter
 from utils.pyrolite_integration import PyroliteAnalyzer
 from utils.plot_styles import (
     add_separate_encoding_legends,
+    apply_plot_area_ratio,
     apply_plot_style,
     render_plot_style_controls,
-    render_plot_area_ratio,
     sanitize_plot_dataframe,
 )
 from utils.dataset_registry import ensure_dataset_registry, activate_main_dataset
 from utils.constants import CHONDRITE_VALUES, PRIMITIVE_MANTLE_VALUES
-from utils.plot_formatting import format_oxide_plot_label
+from utils.plot_formatting import format_oxide_formula, format_oxide_plot_label, render_dataframe, render_plotly_chart
 from utils.plot_recipes import apply_plot_recipe, build_plot_recipe, read_plot_recipe
 from utils.name_prompt import render_name_prompt, request_name_prompt
 
@@ -42,6 +42,22 @@ if "processed_data" not in st.session_state:
 def _export_plot_image(figure_json, image_format, scale=2):
     """Render a plot to bytes before handing it to Streamlit's download widget."""
     return pio.from_json(figure_json).to_image(format=image_format, scale=scale)
+
+
+def _default_axis_unit(column):
+    return "wt%" if column in {
+        "SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO",
+        "CaO", "Na2O", "K2O", "P2O5",
+    } else ""
+
+
+def _sync_axis_label(axis_state_key, label_key, unit_key, axis_source, label, unit=""):
+    """Update the label and unit when the selected axis source changes."""
+    previous_source_key = f"{axis_state_key}_label_source"
+    if st.session_state.get(previous_source_key) != axis_source:
+        st.session_state[label_key] = format_oxide_formula(label)
+        st.session_state[unit_key] = unit
+        st.session_state[previous_source_key] = axis_source
 
 st.title("📊 Plots & diagrams")
 
@@ -314,11 +330,13 @@ with plot_control_box:
                 "Primary grouping (color)", ["None", *source_group_options],
                 index=(1 + source_group_options.index(default_color)) if default_color != "None" else 0,
                 key=color_field_key,
+                format_func=format_oxide_formula,
             )
             source_style_field = group_cols[1].selectbox(
                 "Secondary grouping (marker)", ["None", *source_group_options],
                 index=(1 + source_group_options.index(default_style)) if default_style != "None" else 0,
                 key=style_field_key,
+                format_func=format_oxide_formula,
             )
             default_color_key = f"source_default_color_{source_token}"
             default_symbol_key = f"source_base_symbol_{source_token}"
@@ -917,8 +935,8 @@ st.markdown(
         background:#fff;
         border:1px solid #e3e7eb !important;
         border-radius:.7rem;
-        padding:.8rem 1rem;
-        min-height:10.4rem;
+        padding:.5rem .65rem;
+        min-height:8rem;
     }
     [class*="st-key-plot-mode-active-"] {
         background:#f3f7fb;
@@ -926,8 +944,10 @@ st.markdown(
     }
     [class*="st-key-plot-mode-card-"] [data-testid="stMarkdownContainer"] h4,
     [class*="st-key-plot-mode-active-"] [data-testid="stMarkdownContainer"] h4 {
-        min-height:2.5rem;
-        margin:.15rem 0 .4rem;
+        min-height:2.25rem;
+        margin:.1rem 0 .25rem;
+        font-size:.98rem;
+        line-height:1.2;
         color:#263b4d;
     }
     </style>""",
@@ -942,10 +962,10 @@ plot_mode_options = [
     ("Custom plots", "🎨 Custom and isotope plots", "Build custom axes, ratios, or isotope diagrams."),
 ]
 active_plot_mode = st.session_state.setdefault("visualization_plot_mode", "Binary")
-for start in range(0, len(plot_mode_options), 3):
-    plot_mode_columns = st.columns(3, gap="medium")
+for start in range(0, len(plot_mode_options), 5):
+    plot_mode_columns = st.columns(5, gap="small")
     for column, (mode, title, description) in zip(
-        plot_mode_columns, plot_mode_options[start:start + 3],
+        plot_mode_columns, plot_mode_options[start:start + 5],
     ):
         with column:
             is_active = active_plot_mode == mode
@@ -962,7 +982,9 @@ for start in range(0, len(plot_mode_options), 3):
                     # Stop this run immediately so earlier cards cannot retain the old active frame.
                     st.rerun()
 
-plot_style = render_plot_style_controls(include_marker_controls=False)
+plot_style = render_plot_style_controls(
+    include_marker_controls=False, include_plot_area_ratio=True,
+)
 _plot_style_signature = tuple(sorted(plot_style.items()))
 _previous_plot_style_signature = st.session_state.get("visual_plot_style_signature")
 _plot_style_changed = (
@@ -990,20 +1012,20 @@ with settings_column:
             x_options = ["SiO2"] if scatter_preset.startswith("Harker") and "SiO2" in numeric_cols else numeric_cols
             x_default = x_options.index("SiO2") if "SiO2" in x_options else 0
             x_axis_col, x_unit_col, log_x_col, x_label_col = st.columns([2, 1, 1, 2])
-            x_axis = x_axis_col.selectbox("X-axis", x_options, index=x_default, key="scatter_x_axis")
-            x_default_unit = "wt%" if x_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
-            x_unit = x_unit_col.text_input("X-axis unit", value=x_default_unit, key="scatter_x_unit")
+            x_axis = x_axis_col.selectbox("X-axis", x_options, index=x_default, key="scatter_x_axis", format_func=format_oxide_formula)
+            _sync_axis_label("scatter_x_axis", "scatter_x_label", "scatter_x_unit", x_axis, x_axis, _default_axis_unit(x_axis))
+            x_unit = x_unit_col.text_input("X-axis unit", key="scatter_x_unit")
             log_x = log_x_col.checkbox("Log X-axis", key="scatter_log_x")
-            x_label = x_label_col.text_input("X-axis label", value=x_axis, key="scatter_x_label")
+            x_label = x_label_col.text_input("X-axis label", key="scatter_x_label")
 
             y_default = 1 if len(numeric_cols) > 1 else 0
             y_axis_col, y_unit_col, log_y_col, y_label_col = st.columns([2, 1, 1, 2])
-            y_axis = y_axis_col.selectbox("Y-axis", numeric_cols, index=y_default, key="scatter_y_axis")
-            y_default_unit = "wt%" if y_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
-            y_unit = y_unit_col.text_input("Y-axis unit", value=y_default_unit, key="scatter_y_unit")
+            y_axis = y_axis_col.selectbox("Y-axis", numeric_cols, index=y_default, key="scatter_y_axis", format_func=format_oxide_formula)
+            _sync_axis_label("scatter_y_axis", "scatter_y_label", "scatter_y_unit", y_axis, y_axis, _default_axis_unit(y_axis))
+            y_unit = y_unit_col.text_input("Y-axis unit", key="scatter_y_unit")
             log_y = log_y_col.checkbox("Log Y-axis", key="scatter_log_y")
-            y_label = y_label_col.text_input("Y-axis label", value=y_axis, key="scatter_y_label")
-            size_by = st.selectbox("Size by", ["None"] + numeric_cols, key="scatter_size_by")
+            y_label = y_label_col.text_input("Y-axis label", key="scatter_y_label")
+            size_by = st.selectbox("Size by", ["None"] + numeric_cols, key="scatter_size_by", format_func=format_oxide_formula)
             with st.expander("Error bars · optional", expanded=False):
                 scatter_error_settings = _render_error_bar_controls("scatter_error", numeric_cols)
             if _plot_action_button("Create Binary Plot", key="create_binary_plot"):
@@ -1030,23 +1052,23 @@ with settings_column:
             preferred = [column for column in ["Na2O", "K2O", "CaO"] if column in numeric_cols]
             preferred.extend(column for column in numeric_cols if column not in preferred)
             component_cols = st.columns(3)
-            a_variable = component_cols[0].selectbox("A component", numeric_cols, index=numeric_cols.index(preferred[0]), key="ternary_a")
+            a_variable = component_cols[0].selectbox("A component", numeric_cols, index=numeric_cols.index(preferred[0]), key="ternary_a", format_func=format_oxide_formula)
             b_options = [column for column in numeric_cols if column != a_variable]
             b_default = preferred[1] if preferred[1] in b_options else b_options[0]
-            b_variable = component_cols[1].selectbox("B component", b_options, index=b_options.index(b_default), key="ternary_b")
+            b_variable = component_cols[1].selectbox("B component", b_options, index=b_options.index(b_default), key="ternary_b", format_func=format_oxide_formula)
             c_options = [column for column in numeric_cols if column not in {a_variable, b_variable}]
             c_default = preferred[2] if preferred[2] in c_options else c_options[0]
-            c_variable = component_cols[2].selectbox("C component", c_options, index=c_options.index(c_default), key="ternary_c")
+            c_variable = component_cols[2].selectbox("C component", c_options, index=c_options.index(c_default), key="ternary_c", format_func=format_oxide_formula)
             components = [a_variable, b_variable, c_variable]
             label_cols = st.columns(3)
             component_labels = [
-                label_cols[i].text_input(f"{name} label", value=components[i], key=f"ternary_{name.lower()}_label")
+                label_cols[i].text_input(f"{name} label", value=format_oxide_formula(components[i]), key=f"ternary_{name.lower()}_label")
                 for i, name in enumerate(("A", "B", "C"))
             ]
             unit_defaults = ["wt%" if name in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else "" for name in components]
             unit_cols = st.columns(3)
             component_units = [unit_cols[i].text_input(f"{name} unit", value=unit_defaults[i], key=f"ternary_{name.lower()}_unit") for i, name in enumerate(("A", "B", "C"))]
-            component_size = st.selectbox("Size by", ["None"] + numeric_cols, key="ternary_size_by")
+            component_size = st.selectbox("Size by", ["None"] + numeric_cols, key="ternary_size_by", format_func=format_oxide_formula)
             with st.expander("Error bars · optional", expanded=False):
                 ternary_error_settings = _render_ternary_error_controls("ternary_error", numeric_cols)
             if _plot_action_button("Create Ternary Plot", key="create_ternary_plot"):
@@ -1097,7 +1119,7 @@ with settings_column:
         with distribution_tabs[0]:
             st.markdown("**Histogram**")
             hist_controls = st.columns([2, 1, 1, 1.4])
-            hist_column = hist_controls[0].selectbox("Numeric field", numeric_cols, key="distribution_hist_column")
+            hist_column = hist_controls[0].selectbox("Numeric field", numeric_cols, key="distribution_hist_column", format_func=format_oxide_formula)
             hist_bins = hist_controls[1].slider("Bins", min_value=5, max_value=100, value=30, key="distribution_hist_bins")
             hist_scale = hist_controls[2].selectbox(
                 "Vertical scale", ["Count", "Probability density"], key="distribution_hist_scale",
@@ -1152,7 +1174,8 @@ with settings_column:
                 with settings_area:
                     controls = st.columns([2, 1, 1.4])
                     value_column = controls[0].selectbox(
-                        "Numeric field", numeric_cols, key=f"distribution_{distribution_kind}_column"
+                        "Numeric field", numeric_cols, key=f"distribution_{distribution_kind}_column",
+                        format_func=format_oxide_formula,
                     )
                     points_choice = controls[1].selectbox(
                         "Show points", ["Outliers", "All", "None"], key=f"distribution_{distribution_kind}_points"
@@ -1340,7 +1363,7 @@ with settings_column:
                     tas_error_settings = _render_error_bar_controls("tas_error", numeric_cols)
 
                 if all(col in df.columns for col in ['SiO2', 'Na2O', 'K2O']):
-                    st.success("✅ Required columns available: SiO2, Na2O, K2O")
+                    st.success("✅ Required columns available: SiO₂, Na₂O, K₂O")
 
                     if _plot_action_button("Create TAS Diagram", key="create_tas_plot"):
                         if tas_engine == "Pyrolite":
@@ -1361,7 +1384,7 @@ with settings_column:
                         plot_label = "TAS diagram · Pyrolite enhanced" if tas_engine == "Pyrolite" else "TAS diagram"
                         _record_plot(fig, plot_label, "tas_plot")
                 else:
-                    st.error("❌ Required columns missing: SiO2, Na2O, K2O")
+                    st.error("❌ Required columns missing: SiO₂, Na₂O, K₂O")
 
 
         with geochemical_tabs[3]:
@@ -1376,7 +1399,7 @@ with settings_column:
                     afm_error_settings = _render_error_bar_controls("afm_error", numeric_cols)
 
                 if all(col in df.columns for col in ['Na2O', 'K2O', 'FeO', 'MgO']):
-                    st.success("✅ Required columns available: Na2O, K2O, FeO, MgO")
+                    st.success("✅ Required columns available: Na₂O, K₂O, FeO, MgO")
 
                     if _plot_action_button("Create AFM Diagram", key="create_afm_plot"):
                         fig = plotter.create_classification_plot(df, 'AFM', color_col, style_col, color_map, symbol_map)
@@ -1400,7 +1423,7 @@ with settings_column:
                         fig = _apply_error_bars(fig, "FeO_norm", "Alkali_norm", source_frame=afm_frame, settings=afm_error_settings)
                         _record_plot(fig, "AFM diagram", "afm_plot")
                 else:
-                    st.error("❌ Required columns missing: Na2O, K2O, FeO, MgO")
+                    st.error("❌ Required columns missing: Na₂O, K₂O, FeO, MgO")
 
 
         with geochemical_tabs[4]:
@@ -1435,12 +1458,12 @@ with settings_column:
                         # Display mineral-specific parameters
                         if selected_mineral == 'olivine' and 'Fo' in mineral_data.columns:
                             st.write("**Olivine Forsterite Content (Fo):**")
-                            st.dataframe(mineral_data[['Sample', 'Fo']].head(10))
+                            render_dataframe(mineral_data[['Sample', 'Fo']].head(10))
                         elif selected_mineral == 'plagioclase' and 'An' in mineral_data.columns:
                             st.write("**Plagioclase Composition:**")
                             plag_cols = ['Sample', 'An', 'Ab', 'Or']
                             available_plag_cols = [col for col in plag_cols if col in mineral_data.columns]
-                            st.dataframe(mineral_data[available_plag_cols].head(10))
+                            render_dataframe(mineral_data[available_plag_cols].head(10))
                         else:
                             st.info("No mineral chemistry data available for display")
                     else:
@@ -1493,7 +1516,7 @@ with settings_column:
                         if norm_cols:
                             st.write(f"**Normalized Data ({norm_reference}):**")
                             display_cols = ['Sample'] + norm_cols[:5]  # Show first 5 normalized columns
-                            st.dataframe(normalized_data[display_cols].head(10))
+                            render_dataframe(normalized_data[display_cols].head(10))
                         else:
                             st.info("No normalized data available for display")
                     else:
@@ -1524,37 +1547,62 @@ with settings_column:
             x_mode = st.radio("X-axis source", ["Column", "Ratio"], horizontal=True, key="custom_x_mode")
             if x_mode == "Column":
                 x_controls = st.columns([2, 1, 1, 2])
-                x_axis = x_controls[0].selectbox("X-axis", numeric_cols, key="custom_x_column")
+                x_axis = x_controls[0].selectbox("X-axis", numeric_cols, index=0, key="custom_x_column", format_func=format_oxide_formula)
                 x_numerator = x_denominator = None
-                x_default_unit = "wt%" if x_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
+                x_axis_label_source = f"Column:{x_axis}"
+                x_axis_label = x_axis
+                x_default_unit = _default_axis_unit(x_axis)
             else:
                 x_controls = st.columns([1.35, 1.35, 1, 1, 1.7])
-                x_numerator = x_controls[0].selectbox("X numerator", numeric_cols, key="custom_x_numerator")
-                x_denominator = x_controls[1].selectbox("X denominator", numeric_cols, key="custom_x_denominator")
+                x_numerator = x_controls[0].selectbox("X numerator", numeric_cols, key="custom_x_numerator", format_func=format_oxide_formula)
+                x_denominator = x_controls[1].selectbox(
+                    "X denominator", numeric_cols,
+                    index=1 if len(numeric_cols) > 1 else 0,
+                    key="custom_x_denominator",
+                    format_func=format_oxide_formula,
+                )
                 x_axis = "__datadive_custom_x_ratio"
+                x_axis_label_source = f"Ratio:{x_numerator}/{x_denominator}"
+                x_axis_label = f"{x_numerator}/{x_denominator}"
                 x_default_unit = ""
+            _sync_axis_label("custom_x_axis", "custom_x_label", "custom_x_unit", x_axis_label_source, x_axis_label, x_default_unit)
             unit_index, log_index, label_index = (1, 2, 3) if x_mode == "Column" else (2, 3, 4)
-            x_unit = x_controls[unit_index].text_input("X-axis unit", value=x_default_unit, key="custom_x_unit")
+            x_unit = x_controls[unit_index].text_input("X-axis unit", key="custom_x_unit")
             log_x = x_controls[log_index].checkbox("Log X-axis", key="custom_log_x")
-            x_label = x_controls[label_index].text_input("X-axis label", value=x_axis if x_mode == "Column" else f"{x_numerator}/{x_denominator}", key="custom_x_label")
+            x_label = x_controls[label_index].text_input("X-axis label", key="custom_x_label")
 
             y_mode = st.radio("Y-axis source", ["Column", "Ratio"], horizontal=True, key="custom_y_mode")
             if y_mode == "Column":
                 y_controls = st.columns([2, 1, 1, 2])
-                y_axis = y_controls[0].selectbox("Y-axis", numeric_cols, key="custom_y_column")
+                y_axis = y_controls[0].selectbox(
+                    "Y-axis", numeric_cols,
+                    index=1 if len(numeric_cols) > 1 else 0,
+                    key="custom_y_column",
+                    format_func=format_oxide_formula,
+                )
                 y_numerator = y_denominator = None
-                y_default_unit = "wt%" if y_axis in {"SiO2", "TiO2", "Al2O3", "FeO", "Fe2O3", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"} else ""
+                y_axis_label_source = f"Column:{y_axis}"
+                y_axis_label = y_axis
+                y_default_unit = _default_axis_unit(y_axis)
             else:
                 y_controls = st.columns([1.35, 1.35, 1, 1, 1.7])
-                y_numerator = y_controls[0].selectbox("Y numerator", numeric_cols, key="custom_y_numerator")
-                y_denominator = y_controls[1].selectbox("Y denominator", numeric_cols, key="custom_y_denominator")
+                y_numerator = y_controls[0].selectbox("Y numerator", numeric_cols, key="custom_y_numerator", format_func=format_oxide_formula)
+                y_denominator = y_controls[1].selectbox(
+                    "Y denominator", numeric_cols,
+                    index=1 if len(numeric_cols) > 1 else 0,
+                    key="custom_y_denominator",
+                    format_func=format_oxide_formula,
+                )
                 y_axis = "__datadive_custom_y_ratio"
+                y_axis_label_source = f"Ratio:{y_numerator}/{y_denominator}"
+                y_axis_label = f"{y_numerator}/{y_denominator}"
                 y_default_unit = ""
+            _sync_axis_label("custom_y_axis", "custom_y_label", "custom_y_unit", y_axis_label_source, y_axis_label, y_default_unit)
             unit_index, log_index, label_index = (1, 2, 3) if y_mode == "Column" else (2, 3, 4)
-            y_unit = y_controls[unit_index].text_input("Y-axis unit", value=y_default_unit, key="custom_y_unit")
+            y_unit = y_controls[unit_index].text_input("Y-axis unit", key="custom_y_unit")
             log_y = y_controls[log_index].checkbox("Log Y-axis", key="custom_log_y")
-            y_label = y_controls[label_index].text_input("Y-axis label", value=y_axis if y_mode == "Column" else f"{y_numerator}/{y_denominator}", key="custom_y_label")
-            size_by = st.selectbox("Size by", ["None"] + numeric_cols, key="custom_size_by")
+            y_label = y_controls[label_index].text_input("Y-axis label", key="custom_y_label")
+            size_by = st.selectbox("Size by", ["None"] + numeric_cols, key="custom_size_by", format_func=format_oxide_formula)
             with st.expander("Error bars · optional", expanded=False):
                 custom_error_settings = _render_error_bar_controls("custom_error", numeric_cols)
             if _plot_action_button("Create Custom Binary Plot", key="create_custom_ratio_plot"):
@@ -1618,7 +1666,7 @@ with stack_column:
             if linked_values:
                 matched = df[df[link_sample_column].astype("string").isin([str(value) for value in linked_values])]
                 st.write(f"Selected samples: {', '.join(map(str, linked_values[:20]))}" + (" …" if len(linked_values) > 20 else ""))
-                st.dataframe(matched, width="stretch", hide_index=True)
+                render_dataframe(matched, width="stretch", hide_index=True)
                 if st.button("Clear linked selection", key="clear_linked_plot_samples"):
                     st.session_state["linked_plot_samples"] = {"dataset": selected_name, "values": []}
                     st.session_state["linked_plot_selection_revision"] = st.session_state.get("linked_plot_selection_revision", 0) + 1
@@ -1636,14 +1684,10 @@ with stack_column:
             stack_names,
             default=latest_plot_name if latest_plot_name in stack_names else stack_names[0],
         )
-        ratio_prefixes = st.session_state.setdefault("visual_plot_ratio_prefixes", {})
         for stack_name, stack_tab in zip(stack_names, stack_tabs):
             with stack_tab:
                 stack_figure = plot_registry[stack_name]
-                ratio_prefix = ratio_prefixes.setdefault(
-                    stack_name, f"plot_stack_{hashlib.sha1(stack_name.encode()).hexdigest()[:12]}"
-                )
-                stack_figure = render_plot_area_ratio(stack_figure, ratio_prefix)
+                stack_figure = apply_plot_area_ratio(stack_figure, plot_style["plot_area_ratio"])
                 plot_registry[stack_name] = stack_figure
                 # Materialize the downloads during the app run. Passing a callable
                 # directly to download_button defers generation until after the
@@ -1679,7 +1723,7 @@ with stack_column:
                             trace.selectedpoints = selectedpoints
                             trace.selected = {"marker": {"opacity": 1.0, "size": 13}}
                             trace.unselected = {"marker": {"opacity": 0.18}}
-                selection = st.plotly_chart(
+                selection = render_plotly_chart(
                     display_figure,
                     width="content",
                     key=chart_key,

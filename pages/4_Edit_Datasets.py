@@ -2,6 +2,7 @@ import hashlib
 
 import pandas as pd
 import streamlit as st
+from utils.plot_formatting import render_dataframe
 
 from utils.navigation import render_page_intro, render_section_description, render_sidebar_navigation
 from utils.dataset_library_ui import export_dataset_bytes, render_dataset_editor
@@ -65,7 +66,7 @@ def _render_edit_result_save(result, source_name):
     st.caption(f"Working result · {len(result_frame):,} rows × {len(result_frame.columns):,} columns")
     render_current_data_status(result_frame)
     with st.expander("Preview working dataset", expanded=True):
-        st.dataframe(make_unique_column_names(result_frame).head(30), width="stretch", hide_index=True)
+        render_dataframe(make_unique_column_names(result_frame).head(30), width="stretch", hide_index=True)
     if not valid:
         st.warning("Resolve the mapping issues above before saving this result.")
     can_replace = (
@@ -199,7 +200,7 @@ def _render_individual_relational_record_editor(dataset_name, context):
                 value="" if pd.isna(value) else str(value),
                 key=f"relational_record_value_{hash(dataset_name)}_{selected_id}_{column}",
             )
-        submitted = st.form_submit_button("Save record to GeoPackage", type="primary", width="stretch")
+        submitted = st.form_submit_button("Save record", type="primary", width="stretch")
 
     if submitted:
         try:

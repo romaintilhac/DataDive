@@ -8,6 +8,7 @@ import tempfile
 
 import pandas as pd
 import streamlit as st
+from utils.plot_formatting import render_dataframe, render_data_editor
 
 from .dataset_registry import activate_main_dataset, register_dataset
 from .dataset_library_ui import export_dataset_bytes
@@ -419,7 +420,7 @@ def render_project_database_navigation() -> None:
         add_label = f"＋ Add full {level['label']} level to datasets" if position == 0 else f"＋ Add selected {level['label']} to datasets"
         table_col, edit_col = st.columns([5, 1.5], gap="small")
         with table_col:
-            edited_table = st.data_editor(
+            edited_table = render_data_editor(
                 navigation_table,
                 width="stretch",
                 hide_index=True,
@@ -507,7 +508,7 @@ def render_project_database_navigation() -> None:
         else:
             data_table_col, data_actions_col = st.columns([5, 1.5], gap="small")
             with data_table_col:
-                st.dataframe(actual_data.head(200), width="stretch", hide_index=True)
+                render_dataframe(actual_data.head(200), width="stretch", hide_index=True)
             with data_actions_col:
                 st.markdown(" ")
                 if st.button(

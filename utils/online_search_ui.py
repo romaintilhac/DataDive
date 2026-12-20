@@ -3,6 +3,7 @@
 import hashlib
 import pandas as pd
 import streamlit as st
+from utils.plot_formatting import render_dataframe
 
 from utils.navigation import render_page_intro, render_section_description
 from utils.georoc_connector import DEFAULT_GEOROC_API, GeoRocAPIError, fetch_measurements, search_samples
@@ -86,7 +87,7 @@ def render_online_search(*, show_raw_save=True):
         georoc_samples = st.session_state.get("georoc_search_results", [])
         if georoc_samples:
             sample_table = pd.DataFrame(georoc_samples)
-            st.dataframe(sample_table, width="stretch", hide_index=True)
+            render_dataframe(sample_table, width="stretch", hide_index=True)
             sample_id_col = next((name for name in ("sampleID", "sampleId", "sampleNum", "sample_id") if name in sample_table.columns), None)
             if sample_id_col:
                 sample_ids = sample_table[sample_id_col].dropna().tolist()
@@ -113,7 +114,7 @@ def render_online_search(*, show_raw_save=True):
         georoc_data = st.session_state.get("georoc_api_data")
         if isinstance(georoc_data, pd.DataFrame) and not georoc_data.empty:
             st.write(f"**Retrieved measurements:** {len(georoc_data):,} samples × {len(georoc_data.columns):,} fields")
-            st.dataframe(georoc_data.head(12), width="stretch", hide_index=True)
+            render_dataframe(georoc_data.head(12), width="stretch", hide_index=True)
             with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
                 georoc_export_format = st.selectbox(
                     "Export format", ["CSV", "Excel"], key="georoc_export_format",

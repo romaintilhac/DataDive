@@ -261,7 +261,7 @@ Open **Project → Workspace** from the sidebar. Its compact action row has **Ne
 
 The **Dataset overview** tab provides the project's flat dataset library. **Database navigation** browses relational databases included in the project library: select records at a hierarchy level, open their children, prepare selected records as analysis datasets, and export tables. Use the full **GeoPackage database** page to create databases, import or edit records, and change their structure.
 
-**New project** opens a short setup dialog for the project name and an optional built-in Pyrolite reference dataset. Creating a project clears the active session's datasets, relational databases, and plots; it leaves already saved project files in place. Save or download a backup before starting a new project if you want to preserve the current session.
+**New project** opens a short setup dialog for the project name and optional built-in references: the Pyrolite compositions table and the Global Hf–Nd isotope database. The Hf–Nd GeoPackage places the locality catalogue at hierarchy level 1 and stores isotope records at level 0, each linked to its catalogue locality. It is based on Tilhac, R., Begg, G.C., O’Reilly, S.Y. & Griffin, W.L. (2022), *A global review of Hf-Nd isotopes: new perspectives on the chicken-and-egg problem of ancient mantle signatures*, Chemical Geology 609, 121039 ([DOI](https://doi.org/10.1016/j.chemgeo.2022.121039)). Creating a project clears the active session's datasets, relational databases, and plots; it leaves already saved project files in place. Save or download a backup before starting a new project if you want to preserve the current session.
 
 ### Individual datasets
 
